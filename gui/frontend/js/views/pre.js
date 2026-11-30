@@ -26,7 +26,11 @@ export async function renderPre() {
     api.get('/api/cases').catch(() => []),
     api.get('/api/tutorials').catch(() => ({ groups: [] })),
   ]);
-  const active = state.caseName && cases.find((c) => c.name === state.caseName) ? state.caseName : cases[0]?.name;
+  // State can point at a case that no longer exists (a fresh workspace, a deleted
+  // folder, another tab): fall back to the first real case and *tell* the rest of
+  // the app, otherwise every later request 404s and the page looks half-built.
+  let active = state.caseName && cases.some((c) => c.name === state.caseName) ? state.caseName : cases[0]?.name;
+  if (active && active !== state.caseName) setCase(active);
 
   const view = h(`
   <div>

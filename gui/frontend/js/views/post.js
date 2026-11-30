@@ -253,6 +253,9 @@ export async function renderPost(params = {}) {
   if (view.querySelector('#btn-ai')) view.querySelector('#btn-ai').onclick = async () => {
     aiWrap.innerHTML = '<div class="empty"><span class="spin"></span> reading the case…</div>';
     try {
+      // an empty workspace has no case to analyse: say so instead of asking the
+      // server for "undefined/analysis" and showing a stack-trace-shaped error
+      if (!caseSel.value) throw new Error('there is no case in this workspace yet — create one on Prepare, or run a demo case');
       const r = await api.get(`/api/case/${encodeURIComponent(caseSel.value)}/analysis?field=${encodeURIComponent(fieldSel.value)}&component=${view.querySelector('#comp').value}`);
       const order = r.order || [];
       aiWrap.innerHTML = `<div class="ai-grid">${order.map((k) => analysisCard(k, r.analyses[k])).join('')}</div>

@@ -117,9 +117,29 @@ for (const tab of tabs) {
     console.log(`  ${tab.padEnd(8)} ${String(bytes).padStart(6)} B  ${String(buttons).padStart(3)} buttons  ${Date.now() - t0} ms${blank ? '  ⚠ nearly empty' : ''}`);
     // A view that only paints its first card is worse than one that fails loudly:
     // the geometry studio once died on a scope error and still rendered "enough".
-    const must = { pre: ['#btn-geo-open'], post: ['#btn-ai', '#btn-zoo'], ml: ['#btn-zoo-load'] };
+    const must = { post: ['#btn-ai', '#btn-zoo'], ml: ['#btn-zoo-load'] };
     for (const sel of (must[tab] || [])) {
       if (!host.querySelector(sel)) failures.push(`${tab}: ${sel} is missing`);
+    }
+    // A fresh workspace legitimately has no case, so the studio is behind a
+    // button that only exists once there is something to edit. Create one first:
+    // every run then exercises the real path, not the empty one.
+    if (tab === 'pre' && !host.querySelector('#btn-geo-open')) {
+      const made = await window.fetch(`${BASE}/api/cases`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'preview', name: 'smokeCase', description: 'render smoke test' }),
+      }).then((r) => r.json()).catch(() => null);
+      if (!made?.ok) failures.push('pre: could not create a case to exercise the studio');
+      else {
+        app.setCase(made.data.case);
+        host.innerHTML = '';
+        const el2 = await fn();
+        if (el2 && el2.nodeType === 1) host.appendChild(el2);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    if (tab === 'pre' && !host.querySelector('#btn-geo-open')) {
+      failures.push('pre: #btn-geo-open is missing even with a case');
     }
     // Click the studio open and wait for *content*, not for a fixed delay: a slow
     // CI box is allowed to be slow, it is not allowed to be empty.
