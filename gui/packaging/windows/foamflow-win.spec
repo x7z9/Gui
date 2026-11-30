@@ -6,7 +6,8 @@ Build (on a Windows runner):
     py -m pip install pyinstaller
     py -m PyInstaller gui/packaging/windows/foamflow-win.spec --noconfirm
 
-Produces ``dist/foamflow/foamflow.exe`` plus the front-end and demo files.  The
+Produces ``dist/FoamFlow Studio/FoamFlow Studio.exe`` plus the front-end and demo
+files.  The
 result is one folder (not one file): the case workspace is a real directory tree
 that users edit, and a one-file exe would unpack itself to a temp folder on every
 start, which is slow and hides their files.
@@ -18,7 +19,11 @@ import os
 import sys
 from pathlib import Path
 
-REPO = Path(SPECPATH).resolve().parents[3]          # .../Gui
+REPO = Path(SPECPATH).resolve().parents[2]          # .../<repo>
+_here = Path(SPECPATH).resolve()
+for _cand in (_here.parents[2], _here.parents[1], _here.parents[0]):   # repo → gui → packaging
+    if (_cand / "gui" / "frontend" / "index.html").exists():
+        REPO = _cand
 GUI = REPO / "gui"
 assert (GUI / "frontend" / "index.html").exists(), f"front-end not found under {GUI}"
 

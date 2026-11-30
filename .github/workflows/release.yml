@@ -120,7 +120,18 @@ jobs:
 
       - name: Build the folder app, the zip and the MSI
         shell: pwsh
-        run: ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows
+        run: |
+          ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |
+            Tee-Object -FilePath dist/windows/build-windows.log
+          if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 failed ($LASTEXITCODE)" }
+
+      - name: Keep the build log even when the build fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: dist/windows/build-windows.log
+          if-no-files-found: warn
 
       - name: Prove the frozen app starts and serves the GUI
         shell: pwsh

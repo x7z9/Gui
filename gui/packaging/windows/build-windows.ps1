@@ -18,9 +18,17 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $version = (Select-String -Path "$repo/gui/backend/version.py" -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "FoamFlow Studio $version · windows build"
 
+# Use the interpreter this script runs under, not `py`: on the CI runner the
+# dependencies (and PyInstaller) are installed with `python`, while `py` can pick a
+# different install — then the frozen app is missing numpy/fastapi at build time.
+$python = (Get-Command python -ErrorAction SilentlyContinue)
+if (-not $python) { $python = (Get-Command py -ErrorAction Stop) }
 if (-not $SkipPyInstaller) {
-  py -m pip install --quiet --disable-pip-version-check pyinstaller
-  py -m PyInstaller "$PSScriptRoot/foamflow-win.spec" --noconfirm --distpath "$repo/dist" --workpath "$repo/build/pyinstaller"
+  & $python.Source -m pip install --quiet --disable-pip-version-check pyinstaller
+  if ($LASTEXITCODE -ne 0) { throw "pip install pyinstaller failed" }
+  & $python.Source -m PyInstaller "$PSScriptRoot/foamflow-win.spec" --noconfirm `
+      --distpath "$repo/dist" --workpath "$repo/build/pyinstaller"
+  if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit $LASTEXITCODE)" }
 }
 $app = Join-Path $repo "dist/FoamFlow Studio"
 if (-not (Test-Path (Join-Path $app "FoamFlow Studio.exe"))) {
@@ -72,7 +80,8 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
   Write-Warning "WiX not found: skipping the MSI (install the WiX toolset, or set WIXBIN). The zip and the folder build are complete."
 }
 # checksums, same convention as the Linux release
-$files = Get-ChildItem $out -Include *.zip,*.msi -File
+$files = @(Get-ChildItem $out -Include *.zip,*.msi -File)
+if (-not $files) { throw "nothing was built in $out" }
 if ($files) {
   $lines = $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
   Set-Content -Path (Join-Path $out "SHA256SUMS") -Value $lines -Encoding ascii

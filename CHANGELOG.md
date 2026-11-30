@@ -43,6 +43,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `gui/tests/windows_import_audit.py` now imports the whole backend with every
   POSIX-only module blocked and greps the code (comments and docstrings excluded)
   for unguarded POSIX calls, so this class of failure is caught on Linux in CI.
+- **The Windows freeze never had a working spec.** `foamflow-win.spec` computed the
+  repo as `Path(SPECPATH).parents[3]`, one level above the checkout, so its own
+  "front-end not found" assert failed before PyInstaller started; and the build
+  script called `py -m PyInstaller` while the runner installs the dependencies
+  with `python`. Both are fixed, and `packaging_audit.py` now checks the spec's
+  repo depth and rejects `py -m` in the build script. The Windows build log is
+  uploaded as an artifact so a failure is never opaque again.
 - **The MSI was built into the source folder.** `light.exe` ran after
   `Push-Location $PSScriptRoot` but was given a repo-relative `-out`, so the MSI
   landed in `gui/packaging/windows/` while `dist/windows/` stayed empty and the

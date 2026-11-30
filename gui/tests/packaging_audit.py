@@ -57,6 +57,22 @@ for m in re.finditer(r"-out\s+(\S+)", after_push):
 if "$msiFull" not in after_push:
     errors.append("build-windows.ps1: light.exe must write to an absolute $msiFull path")
 
+# The PyInstaller spec must find the repo itself: parents[3] from
+# gui/packaging/windows lands above the checkout, and its front-end assert then
+# dies with a message about a missing GUI (that is exactly what broke the release).
+spec = (root / 'gui/packaging/windows/foamflow-win.spec').read_text()
+m = re.search(r"^REPO = Path\(SPECPATH\)\.resolve\(\)\.parents\[(\d+)\]", spec, re.M)
+if m and int(m.group(1)) != 2:
+    errors.append(f"foamflow-win.spec: REPO uses parents[{m.group(1)}], "
+                  "gui/packaging/windows needs parents[2]")
+if '"frontend" / "index.html"' not in spec:
+    errors.append("foamflow-win.spec: no front-end presence assert")
+
+# The build script must not rely on `py`: dependencies are installed with `python`
+# on the runner, and a different interpreter freezes a different environment.
+if re.search(r"^\s*py -m ", ps1, re.M):
+    errors.append("build-windows.ps1 runs `py -m …` instead of the `python` on PATH")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
