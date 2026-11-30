@@ -72,7 +72,8 @@ exe = EXE(
     strip=False,
     upx=False,
     console=True,              # a console is the honest place for solver logs
-    icon="gui/packaging/windows/foamflow.ico" if (REPO / "gui/packaging/windows/foamflow.ico").exists() else None,
+    icon=(str(REPO / "gui/packaging/windows/foamflow.ico")
+          if (REPO / "gui/packaging/windows/foamflow.ico").exists() else None),
 )
 coll = COLLECT(
     exe,

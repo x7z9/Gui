@@ -128,17 +128,35 @@ jobs:
       - name: Build the folder app, the zip and the MSI
         shell: pwsh
         run: |
-          ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |
-            Tee-Object -FilePath dist/windows/build-windows.log
-          $code = $LASTEXITCODE
-          if ($code -ne 0) {
-            $log = Get-Content dist/windows/build-windows.log -ErrorAction SilentlyContinue
-            $tail = ($log | Select-Object -Last 25) -join [Environment]::NewLine
-            Write-Host "::error title=Windows build failed ($code)::$tail"
-            throw "build-windows.ps1 failed ($code)"
+          try {
+            ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |
+              Tee-Object -FilePath dist/windows/build-windows.log
+            $code = $LASTEXITCODE
+            if ($code -ne 0) { throw "build-windows.ps1 exited $code" }
+          } catch {
+            $lines = Get-Content dist/windows/build-windows.log -ErrorAction SilentlyContinue |
+              Select-Object -Last 30
+            $tail = @($lines) -join " | "
+            $tail = $tail.Replace("%", "%25").Replace([char]13, " ").Replace([char]10, " ")
+            Write-Host "::error title=Windows build failed::$tail"
+            Write-Host "::error title=Windows build exception::$($_ -replace '\r?\n', ' | ')"
+            throw
           }
 
       - name: Keep the build log even when the build fails
+        if: always()
+        shell: pwsh
+        run: |
+          $log = "dist/windows/build-windows.log"
+          if (Test-Path $log) {
+            $tail = (Get-Content $log | Select-Object -Last 60) -join [Environment]::NewLine
+            "## Windows build log (tail)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            "``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            $tail | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            "``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload the build log
         if: always()
         uses: actions/upload-artifact@v4
         with:

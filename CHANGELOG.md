@@ -43,6 +43,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `gui/tests/windows_import_audit.py` now imports the whole backend with every
   POSIX-only module blocked and greps the code (comments and docstrings excluded)
   for unguarded POSIX calls, so this class of failure is caught on Linux in CI.
+- **Merging stderr aborted the Windows build.** The release step pipes the build
+  script through `Tee-Object` with `*>&1`, and Windows PowerShell 5.1 turns any
+  stderr line from a native command into a terminating error under
+  `$ErrorActionPreference = "Stop"` — pip's chatter ended the job before
+  PyInstaller started. The script now handles each native command's output
+  explicitly and checks `$LASTEXITCODE`, and PyInstaller gets an absolute icon
+  path instead of one relative to a working directory it does not promise.
 - **The release publisher was given globs that match nothing.** `dist/*.AppDir.tar.gz`
   is never produced, and a missing Windows zip/MSI made two more patterns empty;
   `softprops/action-gh-release` fails the step outright in that case. The file list

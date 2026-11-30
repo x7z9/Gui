@@ -12,6 +12,8 @@ param(
   [switch]$SkipPyInstaller
 )
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false  # PowerShell 7+
+# pip and PyInstaller write warnings to stderr; merging it must not abort the build
 $repo = (Resolve-Path "$PSScriptRoot/../../..").Path
 $out = Join-Path $repo $OutDir
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -24,10 +26,12 @@ Write-Host "FoamFlow Studio $version · windows build"
 $python = (Get-Command python -ErrorAction SilentlyContinue)
 if (-not $python) { $python = (Get-Command py -ErrorAction Stop) }
 if (-not $SkipPyInstaller) {
-  & $python.Source -m pip install --quiet --disable-pip-version-check pyinstaller
-  if ($LASTEXITCODE -ne 0) { throw "pip install pyinstaller failed" }
+  & $python.Source -m pip install --quiet --disable-pip-version-check pyinstaller 2>&1 |
+    ForEach-Object { Write-Host $_ }
+  if ($LASTEXITCODE -ne 0) { throw "pip install pyinstaller failed ($LASTEXITCODE)" }
   & $python.Source -m PyInstaller "$PSScriptRoot/foamflow-win.spec" --noconfirm `
-      --distpath "$repo/dist" --workpath "$repo/build/pyinstaller"
+      --distpath "$repo/dist" --workpath "$repo/build/pyinstaller" 2>&1 |
+    ForEach-Object { Write-Host $_ }
   if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (exit $LASTEXITCODE)" }
 }
 $app = Join-Path $repo "dist/FoamFlow Studio"
