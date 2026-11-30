@@ -44,7 +44,15 @@ export async function geometryStudio(host, caseName) {
       previewImg.src = `${r.url}&v=${Date.now()}`;
       previewImg.dataset.ready = 'true';
     } catch (e) {
-      previewImg.replaceWith(h(`<div class="empty" id="geo-preview">${esc(e.message)}</div>`));
+      // keep the element so later refreshes can fill it in again, and show why
+      if (!previewImg.isConnected) return;
+      previewImg.removeAttribute('src');
+      previewImg.dataset.ready = 'error';
+      if (!previewImg.dataset.error) {
+        previewImg.dataset.error = '1';
+        const note = h(`<div class="empty small" id="geo-preview-error">preview failed: ${esc(e.message)}</div>`);
+        previewImg.after(note);
+      }
     }
   }
 
@@ -60,7 +68,7 @@ export async function geometryStudio(host, caseName) {
       sugBox.innerHTML = `
         <div class="inline" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
           <span class="chip ${s.overBudget ? 'miss' : 'ok'}" title="castellated cells after snappy refinement">≈ ${fmt.num(s.estimatedCells, 0)} cells after refinement</span>
-          <span class="chip" title="the uniform block blockMesh builds right now">blockMesh: ${fmt.num(s.baseCells, 0)} cells (${s.divisions.join(' × ')})</span>
+          <span class="chip" title="the uniform block blockMesh builds right now">blockMesh: ${fmt.num(s.plan?.baseCells ?? s.baseCells, 0)} cells (${s.divisions.join(' × ')})</span>
           <span class="chip">level ${s.level}</span>
           <span class="chip">cell ${fmt.num(s.backdropCellSize, 4)} m</span>
           <span class="chip">y⁺ ${s.yPlus} → first layer ${fmt.num(s.firstLayer, 7)} m</span>

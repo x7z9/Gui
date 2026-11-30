@@ -121,6 +121,26 @@ def main() -> int:
                 problems.append(f"{f.relative_to(ROOT)}: listens for bus kind '{kind}' "
                                 f"which bus.py never publishes {sorted(published)}")
 
+    # Number formatting is used by every page, and a trailing-zero bug there printed
+    # "108 cells" for 1080 for an entire release. app.js needs a DOM to import, so
+    # exercise the function body directly instead of the module.
+    if node:
+        src = (FE / "js" / "app.js").read_text()
+        mm = re.search(r"\n  num\(v, d = 3\) \{([\s\S]*?)\n  \},", src)
+        if mm:
+            probe = tmpdir / "fmtprobe.cjs"
+            cases = [[1080, 0, "1080"], [100, 0, "100"], [233800, 0, "2.34e+5"],
+                     [1.5, 3, "1.5"], [0, 0, "0"], [0.0001, 3, "1.00e-4"]]
+            probe.write_text(
+                "const f = (v, d) => {" + mm.group(1) + "};\n"
+                "const cases = " + json.dumps(cases) + ";\n"
+                "const bad = cases.filter(([v, d, w]) => f(v, d) !== w)"
+                ".map(([v, d, w]) => `${v} -> ${f(v, d)} (want ${w})`);\n"
+                "if (bad.length) { console.log(bad.join('; ')); process.exit(3); }\n")
+            r = subprocess.run([node, str(probe)], capture_output=True, text=True, timeout=30)
+            if r.returncode == 3:
+                problems.append(f"app.js fmt.num() mis-formats numbers: {r.stdout.strip()}")
+
     if problems:
         print(f"{len(problems)} problem(s):\n")
         for p in problems:

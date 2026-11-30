@@ -61,7 +61,9 @@ export const fmt = {
     if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '—';
     const n = Number(v);
     if (Math.abs(n) >= 1e5 || (Math.abs(n) < 1e-3 && n !== 0)) return n.toExponential(2);
-    return n.toFixed(d).replace(/\.?0+$/, '') || '0';
+    const fixed = n.toFixed(d);
+    // trim trailing zeros only *after* a decimal point: 1080 cells is not 108
+    return (fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed) || '0';
   },
   sci(v) {
     if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '—';

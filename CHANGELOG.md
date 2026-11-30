@@ -47,6 +47,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Every whole number in the app lost its trailing zeros.** `fmt.num()` trimmed
+  `0+$` from the *whole* fixed string, so `fmt.num(1080, 0)` printed `108` — cell
+  counts, iteration counts and budgets were wrong by a factor of ten whenever a
+  number ended in zeros. The geometry studio's "blockMesh: 108 cells" next to a
+  1,080-cell mesh is how it surfaced. `check_frontend.py` now asserts the
+  formatting of six representative numbers, so the check fails if it comes back.
 - **The geometry studio died on start-up** with a `ReferenceError` (a variable
   referenced outside the one function that had it), leaving an empty shape picker
   and dead buttons while still "rendering". Found by reading the screenshot CI

@@ -162,6 +162,10 @@ if (!(await page.locator('#geo-preview').evaluate((el) => el.complete && el.natu
   console.error('geometry preview never rendered');
   process.exitCode = 1;
 }
+// the studio is tall: make sure the 3-D preview and the mesh log are both on screen
+await page.locator('#geo-preview').evaluate((el) => el.scrollIntoView({ block: 'start' })).catch(() => {});
+await page.evaluate(() => window.scrollBy(0, -120));
+await page.waitForTimeout(600);
 await shot('geometry');
 
 // render a real field and build the timeline so the shot shows results, not buttons
