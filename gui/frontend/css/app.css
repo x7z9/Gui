@@ -79,16 +79,20 @@ a { color: var(--accent); }
   display: flex; align-items: center; gap: 6px; font-size: 13px; flex: 0 1 auto;
 }
 @media (max-width: 1560px) {
-  /* Nine pages must always be reachable. Below this width the labels are hidden
-     and the emoji become the buttons (each has a title + aria-label). */
-  .tab { padding: 9px 11px; gap: 0; }
-  .tab .tab-label { display: none; }
-  .tab span { font-size: 17px; }
+  /* Short labels ("Prepare", "Solve", "Post") keep all nine pages on screen;
+     below 1180 px the emoji take over (every tab has a title + aria-label). */
+  .tab { padding: 9px 9px; gap: 6px; font-size: 12.5px; }
+  .tab span { font-size: 15px; }
   .topbar { gap: 12px; padding: 10px 14px; }
   .brand-sub { display: none; }
 }
-@media (max-width: 1100px) {
-  .tab { padding: 8px 8px; }
+@media (max-width: 1180px) {
+  .tab { padding: 9px 10px; gap: 0; }
+  .tab .tab-label { display: none; }
+  .tab span { font-size: 17px; }
+}
+@media (max-width: 900px) {
+  .tab { padding: 8px 7px; }
   .brand-name { display: none; }
 }
 

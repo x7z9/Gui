@@ -87,6 +87,13 @@ if (job) {
   }
 }
 await view('post');
+// render a real field and build the timeline so the shot shows results, not buttons
+await page.click('#btn-load').catch(() => {});
+await page.waitForTimeout(1200);
+await page.click('#btn-field').catch(() => {});
+await page.waitForTimeout(2500);
+await page.click('#btn-timeline').catch(() => {});
+await page.waitForTimeout(2000);
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
@@ -100,6 +107,8 @@ await dpage.evaluate(() => {
   if (tab) tab.click();
 });
 await dpage.waitForTimeout(1800);
+await dpage.click('#btn-field').catch(() => {});
+await dpage.waitForTimeout(2500);
 await dpage.screenshot({ path: `${outDir}/post-dark.png` });
 console.log('post-dark.png');
 
