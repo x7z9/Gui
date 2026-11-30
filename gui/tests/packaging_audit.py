@@ -73,6 +73,14 @@ if '"frontend" / "index.html"' not in spec:
 if re.search(r"^\s*py -m ", ps1, re.M):
     errors.append("build-windows.ps1 runs `py -m …` instead of the `python` on PATH")
 
+# The publisher must be given existing files: softprops/action-gh-release fails the
+# step on a glob that matches nothing, which is what broke the Linux job twice.
+rel = (root / '.github/workflows/release.yml').read_text()
+if 'upload-files.txt' not in rel:
+    errors.append("release.yml: the release file list is not filtered to existing files")
+if re.search(r"^\s+dist/\*", rel, re.M):
+    errors.append("release.yml: passes raw dist globs to the release publisher")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:

@@ -70,6 +70,21 @@ jobs:
           grep -q "CHANGELOG" /dev/null || true
           echo "artifacts:"; ls -l dist
 
+      # Only list files that exist: a glob that matches nothing fails the publisher.
+      - name: List the files to publish
+        run: |
+          : > dist/upload-files.txt
+          for f in dist/*.whl dist/*.tar.gz dist/*.deb dist/*.AppImage \
+                   dist/windows/*.zip dist/windows/*.msi dist/SHA256SUMS; do
+            # shell globs stay literal when nothing matches, so test each one
+            if [ -f "$f" ]; then echo "$f" >> dist/upload-files.txt; fi
+          done
+          test -s dist/upload-files.txt || { echo "nothing to publish"; exit 1; }
+          # a lone SHA256SUMS is not a release
+          grep -qE '\.(whl|tar\.gz|deb|AppImage|zip|msi)$' dist/upload-files.txt \
+            || { echo "no installable artifact"; exit 1; }
+          cat dist/upload-files.txt
+
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -78,15 +93,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
-          files: |
-            dist/*.whl
-            dist/*.tar.gz
-            dist/*.deb
-            dist/*.AppDir.tar.gz
-            dist/*.AppImage
-            dist/windows/*.zip
-            dist/windows/*.msi
-            dist/SHA256SUMS
+          files: dist/upload-files.txt
 
 
   windows:
@@ -123,7 +130,13 @@ jobs:
         run: |
           ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |
             Tee-Object -FilePath dist/windows/build-windows.log
-          if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 failed ($LASTEXITCODE)" }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $log = Get-Content dist/windows/build-windows.log -ErrorAction SilentlyContinue
+            $tail = ($log | Select-Object -Last 25) -join [Environment]::NewLine
+            Write-Host "::error title=Windows build failed ($code)::$tail"
+            throw "build-windows.ps1 failed ($code)"
+          }
 
       - name: Keep the build log even when the build fails
         if: always()
