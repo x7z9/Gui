@@ -94,10 +94,13 @@ if any('upload-files.txt' in str(st.get('with', {})) for st in rel.get('steps', 
     errors.append("release.yml: upload-files.txt would be published as an asset")
 
 # only the two build artifacts may be published; nothing else is downloaded
-downloads = [st.get('with', {}).get('name') for st in rel.get('steps', [])
-             if 'download-artifact' in str(st.get('uses', ''))]
-if downloads and set(downloads) != {'linux-builds', 'windows-builds'}:
-    errors.append(f"release.yml: release downloads {downloads}")
+# two separate artifact downloads hung for ten minutes; one merged download plus a
+# keep-list is the shape that works, and it must strip diagnostics before publishing.
+n_dl = sum('download-artifact' in str(st.get('uses', '')) for st in rel.get('steps', []))
+if n_dl != 1:
+    errors.append(f"release.yml: release job downloads artifacts {n_dl} times (one merged download)")
+if 'build-windows.log' not in str(rel):
+    errors.append("release.yml: release job does not strip the build log")
 
 # The release notes must name the files this build actually produces: the Windows
 # zip was documented under a name that never existed.

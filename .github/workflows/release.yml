@@ -192,19 +192,18 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: linux-builds
-          path: artifacts
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-builds
           path: artifacts
           merge-multiple: true
 
-      - name: What will be published
+      - name: Keep only what a user can install
         run: |
-          ls -lR artifacts
-          test -n "$(find artifacts -maxdepth 1 -type f | head -1)" || { echo "nothing downloaded"; exit 1; }
+          cd artifacts
+          rm -f build-windows.log upload-files.txt
+          find . -maxdepth 1 -type f \
+               ! -name '*.whl' ! -name '*.tar.gz' ! -name '*.deb' ! -name '*.AppImage' \
+               ! -name '*.zip' ! -name '*.msi' ! -name 'SHA256SUMS' -delete
+          test -n "$(find . -maxdepth 1 -type f | head -1)" || { echo "nothing to publish"; exit 1; }
+          ls -l
 
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
