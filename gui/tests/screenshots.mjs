@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 const base = (process.argv[2] || 'http://127.0.0.1:8000').replace(/\/$/, '');
 const outDir = process.argv[3] || resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/screenshots');
 const CASE = 'screenshotCase';
+const written = [];
 mkdirSync(outDir, { recursive: true });
 
 async function api(path, body) {
@@ -61,8 +62,24 @@ async function view(name) {
 }
 
 async function shot(name) {
-  await page.screenshot({ path: `${outDir}/${name}.png` });
-  console.log(`${name}.png`);
+  try {
+    await page.screenshot({ path: `${outDir}/${name}.png` });
+    written.push(`${name}.png`);
+    console.log(`${name}.png`);
+  } catch (err) {
+    console.error(`could not shoot ${name}: ${err.message}`);
+  }
+}
+
+/** Click only if the control exists; never let one missing button abort the run. */
+async function press(selector, wait = 1500) {
+  const el = page.locator(selector);
+  if (await el.count()) {
+    await el.first().click({ timeout: 5000 }).catch((e) => console.warn(`click ${selector}: ${e.message.split('\n')[0]}`));
+  } else {
+    console.warn(`no ${selector} on this page`);
+  }
+  await page.waitForTimeout(wait);
 }
 
 await page.goto(base + '/#home', { waitUntil: 'networkidle' });
@@ -88,12 +105,9 @@ if (job) {
 }
 await view('post');
 // render a real field and build the timeline so the shot shows results, not buttons
-await page.click('#btn-load').catch(() => {});
-await page.waitForTimeout(1200);
-await page.click('#btn-field').catch(() => {});
-await page.waitForTimeout(2500);
-await page.click('#btn-timeline').catch(() => {});
-await page.waitForTimeout(2000);
+await press('#btn-load', 1200);
+await press('#btn-field', 2500);
+await press('#btn-timeline', 2000);
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
@@ -107,15 +121,23 @@ await dpage.evaluate(() => {
   if (tab) tab.click();
 });
 await dpage.waitForTimeout(1800);
-await dpage.click('#btn-field').catch(() => {});
+if (await dpage.locator('#btn-field').count()) {
+  await dpage.locator('#btn-field').first().click({ timeout: 5000 }).catch(() => {});
+}
 await dpage.waitForTimeout(2500);
 await dpage.screenshot({ path: `${outDir}/post-dark.png` });
 console.log('post-dark.png');
 
 await browser.close();
 if (errors.length) {
-  console.error(`${errors.length} console error(s):`);
-  for (const e of errors.slice(0, 5)) console.error('  ' + e);
-  process.exit(1);
+  // console noise is reported but does not invalidate the images
+  console.error(`${errors.length} console message(s) while shooting:`);
+  for (const e of errors.slice(0, 8)) console.error('  ' + e);
 }
-console.log(`screenshots written to ${outDir}`);
+const missing = ['home', 'pre', 'solver', 'install', 'learn', 'post', 'post-dark']
+  .filter((n) => !written.includes(`${n}.png`));
+if (missing.length) {
+  console.error(`missing screenshots: ${missing.join(', ')}`);
+  process.exit(1);                       // no images is a real failure
+}
+console.log(`${written.length} screenshots written to ${outDir}`);

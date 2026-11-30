@@ -156,6 +156,7 @@ jobs:
           npm install --no-save playwright@1.49.1
           npx playwright install --with-deps chromium
       - name: Serve and shoot
+        shell: bash
         run: |
           nohup python -m uvicorn gui.backend.server:app --host 127.0.0.1 --port 8000 > /tmp/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/api/health && break || sleep 1; done
@@ -165,7 +166,11 @@ jobs:
           curl -s -X POST http://127.0.0.1:8000/api/run/start -H 'Content-Type: application/json' \
             -d '{"case":"screenshotCase","demo":true}' > /dev/null
           sleep 25
-          node gui/tests/screenshots.mjs http://127.0.0.1:8000
+          set -o pipefail
+          if ! node gui/tests/screenshots.mjs http://127.0.0.1:8000 2>&1 | tee shoot.log; then
+            echo "::error title=screenshots failed::$(tail -c 800 shoot.log | tr '\n' ' ')"
+            exit 1
+          fi
       - name: Commit refreshed screenshots
         continue-on-error: true      # a fork PR has a read-only token; the artifact still exists
         run: |
