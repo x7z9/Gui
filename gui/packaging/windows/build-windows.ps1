@@ -123,7 +123,9 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
       foreach ($f in @((Join-Path $app "FoamFlow Studio.exe"), $msiFull)) {
         $sig = Get-AuthenticodeSignature $f
         Write-Host ("signature {0}: {1} ({2})" -f (Split-Path -Leaf $f), $sig.Status, $sig.SignerCertificate.Subject)
-        if ($sig.Status -ne 'Valid') { throw "signature check failed for $f: $($sig.Status)" }
+        if ($sig.Status -ne 'Valid') {
+          throw "signature check failed for ${f}: $($sig.Status)"
+        }
       }
     }
     Write-Host "msi  -> $msiFull"

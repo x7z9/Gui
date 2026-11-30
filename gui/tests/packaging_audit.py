@@ -141,6 +141,15 @@ spec_txt = (root / 'gui/packaging/windows/foamflow-win.spec').read_text()
 if 'version=' not in spec_txt or 'VSVersionInfo' not in spec_txt:
     errors.append("foamflow-win.spec: no file version resource for the exe")
 
+# "$name:" inside a double-quoted string parses as a scoped variable and fails the
+# whole script at parse time — that is how the signature check broke the build.
+for n, line in enumerate(ps1.splitlines(), 1):
+    if line.lstrip().startswith('#'):
+        continue
+    for m in re.finditer(r'"[^"\n]*\$([A-Za-z_][A-Za-z0-9_]*):(?!:)', line):
+        if m.group(1) != "env":
+            errors.append(f"build-windows.ps1:{n}: ${m.group(1)}: in a string — write ${{{m.group(1)}}}:")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
