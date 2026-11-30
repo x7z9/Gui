@@ -18,7 +18,7 @@ Post-process and get six plain-language verdicts about the case in front of you.
 | `FoamFlow-Studio-2.0.3-x86_64.AppImage` | Linux | `chmod +x` and run — nothing to install |
 | `foamflow-studio-2.0.3.tar.gz` | Linux | `tar xzf … && ./foamflow-studio-2.0.3/install.sh` → `~/.local/bin/foamflow` |
 | `foamflow_studio-2.0.3-py3-none-any.whl` | any | `pip install 'foamflow-studio[full]'` → `foamflow` |
-| `FoamFlow-Studio-2.0.3-windows-x64.zip` | Windows 10/11 x64 | unzip, double-click `FoamFlow Studio.exe` |
+| `foamflow-studio-2.0.3-win64.zip` | Windows 10/11 x64 | unzip, double-click `FoamFlow Studio.exe` |
 | `FoamFlow-Studio-2.0.3-x64.msi` | Windows 10/11 x64 | double-click — per-user install, no UAC prompt, Start-menu + desktop shortcut |
 | `FoamFlow-Studio-2.0.3.app.zip`, `…dmg` | macOS 12+ | unzip / mount, right-click → *Open* (unsigned bundle) |
 

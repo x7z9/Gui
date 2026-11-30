@@ -192,6 +192,12 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: linux-builds
+          path: artifacts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-builds
           path: artifacts
           merge-multiple: true
 

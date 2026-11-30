@@ -93,6 +93,26 @@ else:
 if any('upload-files.txt' in str(st.get('with', {})) for st in rel.get('steps', [])):
     errors.append("release.yml: upload-files.txt would be published as an asset")
 
+# only the two build artifacts may be published; nothing else is downloaded
+downloads = [st.get('with', {}).get('name') for st in rel.get('steps', [])
+             if 'download-artifact' in str(st.get('uses', ''))]
+if downloads and set(downloads) != {'linux-builds', 'windows-builds'}:
+    errors.append(f"release.yml: release downloads {downloads}")
+
+# The release notes must name the files this build actually produces: the Windows
+# zip was documented under a name that never existed.
+notes = (root / 'RELEASE_NOTES.md').read_text()
+zip_name = re.search(r'win64\.zip"?\)', ps1)
+version = re.search(r'VERSION = "([^"]+)"', (root / 'gui/backend/version.py').read_text()).group(1)
+zip_actual = f"foamflow-studio-{version}-win64.zip"
+msi_actual = f"FoamFlow-Studio-{version}-x64.msi"
+for name in (zip_actual, msi_actual):
+    if name not in notes:
+        errors.append(f"RELEASE_NOTES.md does not name {name}")
+for stale in ("windows-x64.zip",):
+    if stale in notes:
+        errors.append(f"RELEASE_NOTES.md advertises {stale}, which nothing produces")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:

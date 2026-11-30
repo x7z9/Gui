@@ -55,6 +55,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `softprops/action-gh-release` fails the step outright in that case. The file list
   is now built from the artifacts that actually exist, with a guard that refuses to
   publish a release containing only `SHA256SUMS`.
+- **The release notes named a file that never existed.** The Windows zip is built as
+  `foamflow-studio-2.0.3-win64.zip` but the notes offered
+  `FoamFlow-Studio-2.0.3-windows-x64.zip`. The notes are corrected and
+  `packaging_audit.py` now checks every advertised asset name against the version.
 - **The Windows installers were built and then dropped.** The Linux job published the
   release while the Windows job was still freezing and had nothing of its own to
   attach, so the zip and MSI never made it onto the release; the Linux publisher also
