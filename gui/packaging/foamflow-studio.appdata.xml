@@ -38,6 +38,12 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.1" date="2026-11-30">
+      <description>
+        <p>First run on a machine without FastAPI prepares a private environment
+        instead of failing, and the startup errors name the exact package to install.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-11-30">
       <description>
         <p>First desktop release: installable Linux packages, a desktop shell with a

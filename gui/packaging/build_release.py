@@ -92,7 +92,7 @@ PYTHON="${{FOAMFLOW_PYTHON:-python3}}"
 if ! command -v "$PYTHON" >/dev/null 2>&1; then
   echo "python3 is required (sudo apt install python3 python3-venv)" >&2; exit 127
 fi
-exec "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from foamflow.cli import main; sys.exit(main(sys.argv[2:]))' \\
+exec "$PYTHON" -c 'import sys; lib = sys.argv.pop(1); sys.path.insert(0, lib); from foamflow.cli import main; sys.exit(main())' \\
      "$here/lib" "$@"
 """)
         dst.chmod(0o755)
@@ -300,7 +300,7 @@ def build_appdir() -> Path:
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export FOAMFLOW_APPIMAGE=1
 PYTHON="${{FOAMFLOW_PYTHON:-python3}}"
-exec "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from foamflow.cli import main; sys.exit(main())' \\
+exec "$PYTHON" -c 'import sys; lib = sys.argv.pop(1); sys.path.insert(0, lib); from foamflow.cli import main; sys.exit(main())' \\
      "$here/usr/lib/{APP}" "$@"
 """)
     launch.chmod(0o755)
@@ -313,6 +313,13 @@ exec "$PYTHON" -c 'import sys; sys.path.insert(0, sys.argv[1]); from foamflow.cl
     meta.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PKG / "foamflow-studio.appdata.xml",
                  meta / "io.github.x7z9.FoamFlowStudio.appdata.xml")
+    # Always ship the AppDir as a tarball: `tar xf` + `./AppRun` runs it without
+    # root or an install step, even on a machine without appimagetool.  The
+    # single-file .AppImage is produced below when appimagetool is available.
+    tarball = DIST / f"FoamFlow-Studio-{V}-x86_64.AppDir.tar.gz"
+    with tarfile.open(tarball, "w:gz") as t:
+        t.add(root, arcname=root.name)
+
     # appimagetool, if present, produces the single-file AppImage
     tool = shutil.which("appimagetool")
     if tool:
@@ -331,6 +338,14 @@ def check_dist() -> int:
     for p in sorted(DIST.glob("*")):
         if p.is_file():
             print(f"  {p.name:48} {p.stat().st_size / 1e6:8.2f} MB  sha256 {sha256(p)[:16]}…")
+    tar_appdir = next(DIST.glob("*.AppDir.tar.gz"), None)
+    if tar_appdir:
+        with tarfile.open(tar_appdir) as t:
+            names = t.getnames()
+        for must in ("AppRun", "usr/lib/foamflow-studio/backend/server.py"):
+            present = any(n.endswith(must) for n in names)
+            print(f"  AppDir contains {must}: {present}")
+            ok &= present
     deb = next(DIST.glob("*.deb"), None)
     if deb and shutil.which("dpkg-deb"):
         r = subprocess.run(["dpkg-deb", "-I", str(deb)], capture_output=True, text=True)

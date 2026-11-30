@@ -119,6 +119,17 @@ def install_tarball(art: Path, work: Path) -> Path:
     return launcher
 
 
+def install_appdir(art: Path, work: Path) -> Path:
+    if run(["tar", "xzf", str(art), "-C", str(work)]).returncode:
+        raise RuntimeError("cannot unpack the AppDir")
+    root = next(p for p in work.iterdir() if p.is_dir() and p.name.endswith(".AppDir"))
+    launcher = root / "AppRun"
+    if not launcher.exists():
+        raise RuntimeError("the AppDir has no AppRun")
+    launcher.chmod(0o755)
+    return launcher
+
+
 def install_deb(art: Path, work: Path) -> Path | None:
     if not shutil.which("dpkg-deb"):
         return None
@@ -230,7 +241,10 @@ def main() -> int:
     dist = Path(__file__).resolve().parents[2] / "dist"
     arts = [Path(a) for a in args.artifacts]
     if args.all:
-        arts = sorted(p for p in dist.glob("*") if p.suffix in (".whl", ".gz", ".deb"))
+        arts = sorted(p for p in dist.glob("*")
+                      if p.suffix in (".whl", ".deb")
+                      or (p.suffix == ".gz" and (p.name.endswith(".tar.gz"))))
+        # the plain tarball and the AppDir tarball are different things; keep both
     if not arts:
         ap.error("give an artifact path or --all")
 
@@ -244,10 +258,15 @@ def main() -> int:
             if args.no_install:
                 check(f"{art.name}: {art.stat().st_size / 1e6:.2f} MB", art.stat().st_size > 50_000, "")
                 continue
-            kind = {".whl": "wheel", ".deb": "deb", ".gz": "tarball"}[art.suffix]
+            if art.name.endswith(".AppDir.tar.gz"):
+                kind = "AppDir"
+            else:
+                kind = {".whl": "wheel", ".deb": "deb", ".gz": "tarball"}[art.suffix]
             try:
                 if art.suffix == ".whl":
                     launcher = install_wheel(art, tmp)
+                elif art.name.endswith(".AppDir.tar.gz"):
+                    launcher = install_appdir(art, tmp)
                 elif art.suffix == ".deb":
                     launcher = install_deb(art, tmp)
                     if launcher is None:

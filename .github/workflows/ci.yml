@@ -96,9 +96,10 @@ jobs:
           curl -sSL -o /tmp/appimagetool \
             https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/appimagetool
+          VERSION=$(python -c "import re,pathlib;print(re.search(r'VERSION = \"([^\"]+)\"', pathlib.Path('gui/backend/version.py').read_text()).group(1))")
           ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run \
-            "dist/FoamFlow-Studio-2.0.0-x86_64.AppDir" \
-            "dist/FoamFlow-Studio-2.0.0-x86_64.AppImage"
+            "dist/FoamFlow-Studio-${VERSION}-x86_64.AppDir" \
+            "dist/FoamFlow-Studio-${VERSION}-x86_64.AppImage"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -108,6 +109,7 @@ jobs:
             dist/*.whl
             dist/*.tar.gz
             dist/*.deb
+            dist/*.AppDir.tar.gz
             dist/*.AppImage
             dist/SHA256SUMS
           if-no-files-found: warn

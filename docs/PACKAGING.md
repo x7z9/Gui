@@ -33,7 +33,7 @@ No network, no root, no compiler: the payload is Python plus the static front en
 | `foamflow_studio-<v>-py3-none-any.whl` | `pip wheel` on `gui/` | installs `backend`, `frontend`, `automation`, `desktop`, `foamflow` |
 | `foamflow-studio-<v>.tar.gz` | staged copy + `install.sh` | per-user install into `PREFIX` (default `~/.local`) |
 | `foamflow-studio_<v>_all.deb` | staged tree + `DEBIAN/` | `dpkg-deb`, falls back to a hand-built `ar` archive |
-| `FoamFlow-Studio-<v>-x86_64.AppDir/` | staged tree + `AppRun` | run `appimagetool` on it to get the `.AppImage` |
+| `FoamFlow-Studio-<v>-x86_64.AppDir/` + `.tar.gz` | staged tree + `AppRun` | `tar xf` + `./AppRun` needs no root and no install; `appimagetool` turns the folder into a single-file `.AppImage` when available |
 
 `dist/SHA256SUMS` is written last; the release body is `RELEASE_NOTES.md`.
 
@@ -46,8 +46,8 @@ python3 gui/tests/test_release.py --all
 For each artifact it installs into a throwaway prefix, starts the real launcher
 with a temporary `FOAMGUI_WORKSPACE`, and checks: `/api/health`, the page, the
 front end, `/api/version`, case creation, a demo solve with live metrics, a clean
-stop, and that the workspace is where it was asked to be. 27 checks for the three
-installable formats.
+stop, and that the workspace is where it was asked to be. 44 checks across the four
+installable formats (wheel, tarball, .deb, AppDir).
 
 ## Release checklist
 
