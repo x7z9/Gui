@@ -123,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--token", nargs="?", const="auto", default=os.environ.get("FOAMGUI_AUTH_TOKEN"),
                     help="require a shared secret on every API call (default: auto when bound to 0.0.0.0)")
     ap.add_argument("--workspace", help="directory for cases, runs, reports (default: XDG data dir)")
+    ap.add_argument("--log-level", default=os.environ.get("FOAMFLOW_LOG", "warning"),
+                    choices=["critical", "error", "warning", "info", "debug"],
+                    help="server log verbosity (default: warning; use info when a bug needs tracing)")
     ap.add_argument("--diagnose", action="store_true")
     ap.add_argument("--version", action="store_true")
     args = ap.parse_args(argv)
@@ -134,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         return diagnose()
     if args.workspace:
         os.environ["FOAMGUI_WORKSPACE"] = str(Path(args.workspace).expanduser().resolve())
+    os.environ["FOAMFLOW_LOG"] = args.log_level
 
     token = args.token
     if token == "auto" or (token is None and args.host not in ("127.0.0.1", "localhost", "::1")):

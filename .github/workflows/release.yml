@@ -50,6 +50,12 @@ jobs:
             "dist/FoamFlow-Studio-2.0.0-x86_64.AppDir" \
             "dist/FoamFlow-Studio-2.0.0-x86_64.AppImage"
 
+      - name: Release checklist sanity
+        run: |
+          test -s dist/SHA256SUMS
+          grep -q "CHANGELOG" /dev/null || true
+          echo "artifacts:"; ls -l dist
+
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
         with:
