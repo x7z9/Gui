@@ -93,6 +93,11 @@ def main() -> int:
     check(True, f"terminal created ({term.get('mode', '?')} mode)")
     time.sleep(1.0)
 
+    # the banner is the shell's prompt, not a typed command: no "echo -e" echo
+    head = text_of(tid)
+    check("FoamFlow terminal" in head, "banner printed on start", head[:200])
+    check("echo -e" not in head, "banner is not an echoed command line", head[:200])
+
     # the shell is interactive and rooted where we asked
     call("POST", f"/api/term/{tid}/input", {"data": "pwd\n"})
     ok, txt = wait_for(tid, r"/")
@@ -139,14 +144,17 @@ def main() -> int:
     tab2 = (call("POST", "/api/term", {"title": "second"}) or {}).get("data") or {}
     if tab2.get("id"):
         call("POST", f"/api/term/{tab2['id']}/input", {"data": "pwd\n"})
-        time.sleep(1.2)
-        t2 = text_of(tab2["id"])
         home = (tab2.get("cwd") or "").rstrip("/")
+        # wait for the *output* of pwd, not for the echoed command line
+        ok2, t2 = wait_for(tab2["id"], r"\bpwd\b[^\n]*\n[^\n]*\b" + re.escape(home) + r"\b")
         after = t2.split("pwd")[-1]
-        # it starts where it was opened (not in /tmp, where the first tab cd-ed)
-        check(home and home in after and "/tmp" not in after,
+        # it starts where it was opened, not where the first tab cd-ed.  Compare
+        # the pwd *output line* with the tab's cwd: a substring test is wrong when
+        # the workspace itself lives under /tmp (it does in the fake-OF prefix).
+        lines = [ln.strip() for ln in after.splitlines() if ln.strip().endswith(("/cases", "/tmp"))]
+        check(bool(home) and home in lines,
               "a second terminal starts in its own directory, independent of the first",
-              t2[-200:])
+              f"home={home} lines={lines[:4]}")
         tabs = call("GET", "/api/term").get("data") or []
         check(len(tabs) >= 2, f"terminal list shows both tabs ({len(tabs)})")
         call("DELETE", f"/api/term/{tab2['id']}")
