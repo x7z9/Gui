@@ -123,7 +123,7 @@ export async function renderMl() {
           ${Object.entries(z.backends).map(([k, b]) => `<div class="card tight">
             <b>${esc(k)}</b> ${badge(b.available, b.available ? (b.version || 'installed') : 'missing')}
             <div class="small muted">${esc(b.what)}</div>
-            ${b.available ? '' : `<code class="mono small" style="word-break:break-all">${esc(b.install)}</code>`}
+            ${b.available ? '' : `<code class="mono small" style="display:block;overflow-x:auto;white-space:nowrap">${esc(b.install)}</code>`}
           </div>`).join('')}
         </div>
         <table class="tbl"><thead><tr><th>model</th><th>task</th><th>output</th><th>state</th><th></th></tr></thead><tbody>
