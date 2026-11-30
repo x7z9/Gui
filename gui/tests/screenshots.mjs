@@ -126,6 +126,7 @@ if (await dpage.locator('#btn-field').count()) {
 }
 await dpage.waitForTimeout(2500);
 await dpage.screenshot({ path: `${outDir}/post-dark.png` });
+written.push('post-dark.png');
 console.log('post-dark.png');
 
 await browser.close();
