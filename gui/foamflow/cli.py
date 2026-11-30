@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -63,6 +64,52 @@ def wait_for(url: str, timeout: float = 30.0) -> bool:
 
 
 REQUIRED = {"uvicorn": "uvicorn", "fastapi": "fastapi"}
+BOOTSTRAP_PACKAGES = ["fastapi>=0.110", "uvicorn>=0.27"]
+
+
+def _private_venv() -> Path:
+    """Where a self-bootstrapped environment lives (per user, per app)."""
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return Path(os.environ.get("FOAMFLOW_VENV", base / "foamflow-studio" / ".venv"))
+
+
+def _bootstrap() -> str | None:
+    """Create a private venv with the two runtime deps. Returns its python or None.
+
+    A distributed .deb/tarball cannot assume the system Python already has
+    FastAPI.  Rather than fail with a traceback we build a small venv next to the
+    user's workspace and use it; the GUI itself is unchanged.  Disable with
+    FOAMFLOW_NO_AUTOINSTALL=1 (offline installs / package managers that provide
+    python3-fastapi).
+    """
+    if os.environ.get("FOAMFLOW_NO_AUTOINSTALL"):
+        return None
+    venv = _private_venv()
+    py = venv / "bin" / "python"
+    try:
+        if not py.exists():
+            print(f"first run: creating a private environment in {venv} …", flush=True)
+            if subprocess.run([sys.executable, "-m", "venv", str(venv)],
+                              capture_output=True, timeout=180).returncode:
+                return None
+        print("installing fastapi and uvicorn (one time) …", flush=True)
+        r = subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check",
+                            *BOOTSTRAP_PACKAGES], capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            print((r.stdout or "")[-600:], (r.stderr or "")[-600:], file=sys.stderr)
+            return None
+        return str(py)
+    except Exception as exc:                      # no network, no venv module, timeout
+        print(f"could not prepare the environment: {exc}", file=sys.stderr)
+        return None
+
+
+def _reexec(python: str, argv: list[str]) -> None:
+    """Restart the launcher inside the bootstrapped environment."""
+    os.execv(python, [python, "-c",
+                      "import sys; sys.path.insert(0, sys.argv[1]); "
+                      "from foamflow.cli import main; sys.exit(main(sys.argv[2:]))",
+                      str(HERE.parent), *argv])
 
 
 def _missing_deps() -> list[str]:
@@ -77,10 +124,16 @@ def serve(host: str, port: int, token: str | None):
     missing = _missing_deps()
     if missing:
         # A traceback is the wrong answer for "you installed it without its
-        # dependencies": say what is missing and how to fix it.
+        # dependencies": either prepare a private environment or say exactly what
+        # to install.
+        python = _bootstrap()
+        if python:
+            _reexec(python, sys.argv[1:])
+            return
         print(f"FoamFlow Studio cannot start: missing {', '.join(missing)}.\n"
               f"  pip install {' '.join(missing)}      # or: pip install 'foamflow-studio'\n"
-              f"  Debian/Ubuntu: sudo apt install python3-fastapi python3-uvicorn", file=sys.stderr)
+              f"  Debian/Ubuntu: sudo apt install python3-fastapi python3-uvicorn",
+              file=sys.stderr)
         return
     import uvicorn
     from backend.server import app

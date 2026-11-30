@@ -148,7 +148,8 @@ def exercise(launcher: Path, label: str) -> None:
     ws = work / "workspace"
     env = {**os.environ, "FOAMGUI_WORKSPACE": str(ws), "PORT": str(port),
            "FOAMFLOW_NO_WINDOW": "1", "FOAMGUI_NO_WINDOW": "1",
-           "XDG_DATA_HOME": str(work / "data")}
+           "XDG_DATA_HOME": str(work / "data"),
+           "FOAMFLOW_VENV": str(work / "bootstrap-venv")}
     env.pop("PYTHONPATH", None)
     log = open(work / "run.log", "w")
     proc = subprocess.Popen([str(launcher), "--serve", "--no-browser", "--port", str(port)],
@@ -156,7 +157,7 @@ def exercise(launcher: Path, label: str) -> None:
     url = f"http://127.0.0.1:{port}"
     try:
         ok = False
-        for _ in range(80):
+        for _ in range(240):                      # first run may bootstrap a venv
             if proc.poll() is not None:
                 break
             st, body = get(url, "/api/health", timeout=1)
