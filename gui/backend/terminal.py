@@ -183,11 +183,21 @@ class Terminal:
 
 
 class TerminalManager:
+    MAX_TERMINALS = 8          # each one is a live shell; do not leak them
+
     def __init__(self, bus):
         self.bus = bus
         self.terminals: dict[str, Terminal] = {}
 
     def create(self, cwd: Path, title: str = "shell") -> Terminal:
+        # Close shells that already exited so the tab strip does not fill with corpses
+        for tid, t in list(self.terminals.items()):
+            if not t.alive:
+                self.close(tid)
+        while len(self.terminals) >= self.MAX_TERMINALS:
+            # oldest first (dicts keep insertion order)
+            oldest = next(iter(self.terminals))
+            self.close(oldest)
         term = Terminal(self.bus, cwd, title)
         self.terminals[term.id] = term
         return term
