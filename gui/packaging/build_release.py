@@ -338,7 +338,7 @@ def check_dist() -> int:
     for p in sorted(DIST.glob("*")):
         if p.is_file():
             print(f"  {p.name:48} {p.stat().st_size / 1e6:8.2f} MB  sha256 {sha256(p)[:16]}…")
-    tar_appdir = next(DIST.glob("*.AppDir.tar.gz"), None)
+    tar_appdir = next(iter(sorted(DIST.glob("*.AppDir.tar.gz"))), None)
     if tar_appdir:
         with tarfile.open(tar_appdir) as t:
             names = t.getnames()
@@ -346,7 +346,7 @@ def check_dist() -> int:
             present = any(n.endswith(must) for n in names)
             print(f"  AppDir contains {must}: {present}")
             ok &= present
-    deb = next(DIST.glob("*.deb"), None)
+    deb = next(iter(sorted(DIST.glob("*.deb"))), None)
     if deb and shutil.which("dpkg-deb"):
         r = subprocess.run(["dpkg-deb", "-I", str(deb)], capture_output=True, text=True)
         print("  deb control:", "ok" if r.returncode == 0 else "BROKEN")
@@ -355,7 +355,7 @@ def check_dist() -> int:
         files = [l for l in r.stdout.splitlines() if "foamflow" in l]
         print(f"  deb files containing 'foamflow': {len(files)}")
         ok &= len(files) > 10
-    whl = next(DIST.glob("*.whl"), None)
+    whl = next(iter(sorted(DIST.glob("*.whl"))), None)
     if whl:
         with zipfile.ZipFile(whl) as z:
             names = z.namelist()
@@ -363,7 +363,9 @@ def check_dist() -> int:
             present = any(n.endswith(must) for n in names)
             print(f"  wheel contains {must}: {present}")
             ok &= present
-    tar = next(DIST.glob("*.tar.gz"), None)
+    # NB: two tarballs exist (the code bundle and the AppDir); pick deliberately
+    tar = next((p for p in sorted(DIST.glob("*.tar.gz"))
+                if not p.name.endswith(".AppDir.tar.gz")), None)
     if tar:
         with tarfile.open(tar) as t:
             names = t.getnames()

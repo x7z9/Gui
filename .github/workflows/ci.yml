@@ -81,14 +81,28 @@ jobs:
           python-version: "3.12"
 
       - name: Build wheel, tarball, .deb and AppDir
+        shell: bash
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python gui/packaging/build_release.py
+          python -V; python -m pip -V; dpkg-deb --version | head -1
+          set -o pipefail
+          if ! python gui/packaging/build_release.py 2>&1 | tee build.log; then
+            # surface the failure in the check annotation: run logs are not always
+            # retrievable, annotations always are
+            echo "::error title=build_release.py failed::$(tail -c 900 build.log | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -5 build.log
 
       - name: Test the installed artifacts
+        shell: bash
         run: |
           python -m pip install numpy pandas matplotlib
-          python gui/tests/test_release.py --all --verbose
+          set -o pipefail
+          if ! python gui/tests/test_release.py --all --verbose 2>&1 | tee test.log; then
+            echo "::error title=release test failed::$(grep -E 'FAIL|\*' test.log | tail -c 900 | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Build an AppImage (optional)
         continue-on-error: true
