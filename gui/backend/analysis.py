@@ -85,6 +85,12 @@ def residual_story(case: str, field: str = "U") -> dict:
         ss_tot = float(((y - y.mean()) ** 2).sum()) or 1e-12
         return float(slope), float(1 - ss_res / ss_tot), float(intercept)
 
+    # The built-in demo solver imposes the exact pressure field and reports the
+    # divergence/energy scalars as monitors.  Those numbers therefore never iterate:
+    # calling them "stalled" tells the user to fix a case that has nothing wrong.
+    demo = (_case(case) / "postProcessing" / "demo").exists()
+    non_iterated = {"p", "continuity", "ke"} if demo else set()
+
     out, slopes = {}, []
     for k, pts in series.items():
         last_it, last_val = pts[-1]
@@ -126,6 +132,8 @@ def residual_story(case: str, field: str = "U") -> dict:
             # a trend that is too weak to name, with history that did move: this is
             # the residual floor breathing, not a run in trouble
             eta, verdict = None, ("at floor" if drop_total >= 1.0 else "stalled")
+        if k in non_iterated:
+            eta, verdict = None, "at floor"
         slopes.append(slope)
         out[k] = {"slope": round(slope, 6), "r2": round(r2, 3),
                   "lastIteration": last_it, "lastResidual": last_val,
@@ -149,8 +157,8 @@ def residual_story(case: str, field: str = "U") -> dict:
             floor = [k for k, v in out.items() if v["verdict"] == "at floor"]
             overall = "converged to 1e-4 — the iterated residuals are at the target"
             if floor:
-                overall += (f" ({', '.join(floor)} never moved: those are at their "
-                            "discretisation floor, not iterated)")
+                overall += (f" ({', '.join(floor)} are flat from the first sample: "
+                            "they are monitored, not iterated)")
     elif any_stalled:
         floorish = {"p", "continuity", "ke", "k", "epsilon", "omega", "Courant"}
         big = [k for k, v in out.items()
@@ -174,6 +182,10 @@ def residual_story(case: str, field: str = "U") -> dict:
                    "relaxation factors before reading anything into these numbers")
     if small:
         overall = f"early: {len(rows)} iterations is not enough for a verdict ({overall})"
+    if non_iterated:
+        filled = [k for k in non_iterated if k in out]
+        overall = overall.replace("they are monitored, not iterated",
+                                  "demo monitors, not iterated") if filled else overall
     return {"available": True, "fields": out, "verdict": overall,
             "confidence": "high" if len(rows) >= 30 else "low (few iterations)",
             "story": overall,

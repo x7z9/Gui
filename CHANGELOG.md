@@ -67,7 +67,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that used to collapse into "stalled": *converging* (still falling), *settled*
   (fell a decade or more and levelled off — the goal), *at floor* (flat and small
   from the first sample: not iterated) and *stalled* (flat and still large, i.e.
-  the run has stopped converging). Live forecasts and screenshots agree with it.
+  the run has stopped converging). The demo solver imposes pressure exactly, so
+  its `p`, `continuity` and `ke` columns are monitors, not iterates — they are now
+  labelled "at floor (demo monitor)" instead of "stalled" in red. Live forecasts and
+  screenshots agree with it.
 - **The demo solver and the GUI disagreed about the mesh.** The demo solver wrote
   one field value per cell of its own 48 × 48 grid but kept whatever polyMesh the
   geometry studio had built, so after re-meshing (1,080 cells) the fields still had
