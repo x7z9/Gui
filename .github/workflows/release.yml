@@ -97,6 +97,11 @@ jobs:
 
       - name: Build the folder app, the zip and the MSI
         shell: pwsh
+        env:
+          # optional Authenticode certificate: unset means an unsigned build, which
+          # Windows SmartScreen reports as "unrecognized app"
+          FOAMFLOW_WIN_CERT_BASE64: ${{ secrets.FOAMFLOW_WIN_CERT_BASE64 }}
+          FOAMFLOW_WIN_CERT_PASSWORD: ${{ secrets.FOAMFLOW_WIN_CERT_PASSWORD }}
         run: |
           try {
             ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |

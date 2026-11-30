@@ -24,6 +24,13 @@ Post-process and get six plain-language verdicts about the case in front of you.
 
 Verify everything with `sha256sum -c SHA256SUMS`.
 
+**Windows will say "unrecognized app".** The exe and the MSI are unsigned — there is
+no Authenticode certificate — so SmartScreen shows *"prevented an unrecognized app
+from starting"*. Choose *More info* → *Run anyway* (MSI: right-click → *Properties* →
+*Unblock*) after checking the file against `SHA256SUMS`. That is a statement about the
+publisher, not a virus scan. Signed builds are supported when a certificate is
+available; see `docs/PACKAGING.md`.
+
 The Windows and macOS files are built on GitHub runners and smoke-tested there (the
 frozen executable is started and must answer `/api/health` and serve the page).
 They have **not** been installed on a physical Windows or Mac desktop here, so

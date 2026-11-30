@@ -116,6 +116,17 @@ for stale in ("windows-x64.zip",):
     if stale in notes:
         errors.append(f"RELEASE_NOTES.md advertises {stale}, which nothing produces")
 
+# Signing is optional but the hook must exist and stay optional: an unset secret
+# must produce exactly the unsigned build people are told about.
+if 'FOAMFLOW_WIN_CERT_BASE64' not in ps1 or 'signtool.exe' not in ps1:
+    errors.append("build-windows.ps1 has no optional signing hook")
+rel_text = (root / '.github/workflows/release.yml').read_text()
+if 'FOAMFLOW_WIN_CERT_BASE64' not in rel_text and 'FOAMFLOW_WIN_CERT_BASE64' in ps1:
+    errors.append("release.yml does not pass the signing secrets to the Windows build")
+for f in ('RELEASE_NOTES.md', 'docs/PACKAGING.md'):
+    if 'SmartScreen' not in (root / f).read_text():
+        errors.append(f"{f} does not explain the Windows SmartScreen warning")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:

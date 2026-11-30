@@ -72,6 +72,30 @@ writes its workspace to `%LOCALAPPDATA%\FoamFlow Studio\workspace`; installing f
 all users would give the first user's data to everyone. It creates a Start-menu
 entry and a desktop shortcut.
 
+### Why Windows shows "unrecognized app"
+
+Nothing here is signed. Signing a Windows binary needs an Authenticode certificate
+(an OV certificate from a CA, or a hardware/cloud HSM for EV), and this project has
+none; Windows therefore treats the exe and the MSI as an unknown publisher, and
+SmartScreen says *"Microsoft Defender SmartScreen prevented an unrecognized app from
+starting"*. That is a reputation statement about the *publisher*, not a virus report:
+the files are the ones this workflow built from the commit the tag points at.
+
+Three ways forward, honestly ranked:
+
+* **Install anyway (works today).** On the SmartScreen dialog choose *More info* →
+  *Run anyway*; for the MSI, right-click → *Properties* → tick *Unblock*. Check the
+  download against `SHA256SUMS` first — that is what the file is for.
+* **Build from source.** `pip install 'foamflow-studio[full]'` (any platform) needs no
+  exe at all, and PyInstaller is one command if you want your own.
+* **Sign it.** If you hold a certificate, the build already accepts one:
+  `FOAMFLOW_WIN_CERT_BASE64` (a base64 PFX) plus `FOAMFLOW_WIN_CERT_PASSWORD`
+  sign `FoamFlow Studio.exe`, the MSI and the zip's contents via `signtool` with a
+  SHA-256 timestamp from `http://timestamp.digicert.com`. Both must be set as
+  repository secrets; with them unset the build is unsigned exactly as before.
+  A newly issued certificate still starts with no reputation, so SmartScreen warnings
+  fade only after downloads accumulate; EV certificates are exempt immediately.
+
 WiX v3 is required for the MSI (`candle.exe`/`light.exe`); the GitHub
 `windows-2022` image has it. Without WiX the script prints a warning and still
 produces the zip — a missing MSI never blocks a release. Both files are attached to the release by the `windows` job in
