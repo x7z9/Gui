@@ -162,9 +162,13 @@ if (!(await page.locator('#geo-preview').evaluate((el) => el.complete && el.natu
   console.error('geometry preview never rendered');
   process.exitCode = 1;
 }
-// the studio is tall: make sure the 3-D preview and the mesh log are both on screen
-await page.locator('#geo-preview').evaluate((el) => el.scrollIntoView({ block: 'start' })).catch(() => {});
-await page.evaluate(() => window.scrollBy(0, -120));
+// the studio is tall: frame the 3-D preview and the suggestion table together
+await page.evaluate(() => {
+  const sug = document.querySelector('#geo-suggest');
+  if (!sug) return;
+  const y = sug.getBoundingClientRect().top + window.scrollY - 470;
+  window.scrollTo(0, Math.max(0, y));
+});
 await page.waitForTimeout(600);
 await shot('geometry');
 
@@ -194,6 +198,26 @@ await page.waitForFunction(() => document.querySelectorAll('.ai-card').length >=
   null, { timeout: 60000 }).catch(() => console.warn('fewer than six AI cards'));
 await page.waitForTimeout(600);
 await shot('post');
+
+// ---- Predict (model zoo) and Tools (this machine) ---------------------------
+await view('ml');
+await page.waitForTimeout(1500);
+await press('#btn-zoo-load', 0);
+await page.waitForSelector('#zoo-wrap table', { timeout: 60000 }).catch(() => console.warn('model zoo did not render'));
+await page.waitForTimeout(800);
+await page.locator('#zoo-wrap').scrollIntoViewIfNeeded().catch(() => {});
+await page.waitForTimeout(500);
+await shot('predict');
+
+await view('tools');
+await page.waitForTimeout(1200);
+await press('#btn-diagnose', 0);
+await page.waitForFunction(() => {
+  const el = document.querySelector('#diag-log');
+  return el && el.textContent.trim().length > 40;
+}, null, { timeout: 30000 }).catch(() => console.warn('diagnose produced nothing'));
+await page.waitForTimeout(600);
+await shot('tools');
 
 // ---- one dark-theme shot ---------------------------------------------------
 const dark = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -225,7 +249,7 @@ if (errors.length) {
   console.error(`${errors.length} console message(s) while shooting:`);
   for (const e of errors.slice(0, 8)) console.error('  ' + e);
 }
-const missing = ['home', 'pre', 'solver', 'install', 'learn', 'geometry', 'post', 'post-dark']
+const missing = ['home', 'pre', 'solver', 'install', 'learn', 'geometry', 'post', 'predict', 'tools', 'post-dark']
   .filter((n) => !written.includes(`${n}.png`));
 if (missing.length) {
   console.error(`missing screenshots: ${missing.join(', ')}`);

@@ -41,6 +41,8 @@ every page (`Ctrl+``), backed by a real pty, so you can type `foamRun`, `ls`,
 | Solver — live residuals and log | ![Solver](docs/screenshots/solver.png) |
 | Prepare — geometry studio, 3-D preview, auto mesh suggestions | ![Geometry](docs/screenshots/geometry.png) |
 | Post-process — residual plot, field map, frame strip, AI analysis | ![Post-process](docs/screenshots/post.png) |
+| Predict — model zoo: local models, Hugging Face/ONNX, missing-backend hints | ![Predict](docs/screenshots/predict.png) |
+| Tools — "this machine": platform, window, OpenFOAM, workspace, free disk | ![Tools](docs/screenshots/tools.png) |
 | The same page in dark mode | ![Dark theme](docs/screenshots/post-dark.png) |
 
 ---
