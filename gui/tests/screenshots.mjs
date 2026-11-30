@@ -46,7 +46,9 @@ console.log(`case ${CASE}, job ${job || '(none)'}`);
 await sleep(2500);                                  // let the solver write a few steps
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
-const context = await browser.newContext({ viewport: { width: 1440, height: 940 } });
+// 1600 px is where the full tab labels live, so the gallery shows the app as a
+// desktop user sees it rather than its narrowest layout.
+const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -131,7 +133,7 @@ await waitForResults(page, '#time-wrap img');
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
-const dark = await browser.newContext({ viewport: { width: 1440, height: 940 } });
+const dark = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 await dark.addInitScript(() => localStorage.setItem('ff.theme', 'dark'));
 const dpage = await dark.newPage();
 await dpage.goto(base + '/#home', { waitUntil: 'networkidle' });
