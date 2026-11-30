@@ -74,6 +74,9 @@ jobs:
       - name: Packaging audit (Windows/macOS files, no Windows needed)
         run: python gui/tests/packaging_audit.py
 
+      - name: Windows portability (import the backend with POSIX modules blocked)
+        run: python gui/tests/windows_import_audit.py
+
       - name: Server log (on failure)
         if: failure()
         run: tail -100 /tmp/server.log || true

@@ -84,6 +84,26 @@ class Job:
         }
 
 
+def _signal_group(proc, sig: str) -> None:
+    """Signal the whole process group where that exists, else just the child.
+
+    Windows has neither ``os.getpgid`` nor ``signal.SIGKILL``; touching either one
+    raised AttributeError, which the old ``except OSError`` could not catch — so
+    "Stop" on a Windows build would have crashed the request instead of stopping
+    the solver.
+    """
+    if os.name == "posix":
+        try:
+            os.killpg(os.getpgid(proc.pid), getattr(signal, f"SIG{sig}"))
+            return
+        except (OSError, AttributeError):
+            pass
+    try:
+        proc.terminate() if sig == "TERM" else proc.kill()
+    except OSError:
+        pass
+
+
 class Runner:
     def __init__(self, bus, clock=None):
         """
@@ -239,19 +259,13 @@ class Runner:
         job.status = "stopping"
         self._save(job)
         self._broadcast("job", {"event": "stopping", **job.summary()})
-        try:
-            os.killpg(os.getpgid(job.process.pid), signal.SIGTERM)
-        except OSError:
-            job.process.terminate()
+        _signal_group(job.process, "TERM")
         deadline = time.time() + timeout
         while time.time() < deadline:
             if job.process.poll() is not None:
                 return True
             time.sleep(0.2)
-        try:
-            os.killpg(os.getpgid(job.process.pid), signal.SIGKILL)
-        except OSError:
-            job.process.kill()
+        _signal_group(job.process, "KILL")
         return True
 
     # -- queries ------------------------------------------------------------

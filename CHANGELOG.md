@@ -34,6 +34,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (PyInstaller + harvested WiX source, Start-menu and desktop shortcuts), and a
   macOS `.app` → zip/dmg script. Built in CI on `windows-2022`; the frozen exe is
   started and must answer `/api/health` before anything is uploaded.
+- **The Windows build could not start.** `gui/backend/terminal.py` did
+  `import pty` at module scope — no such module on Windows — so the release job's
+  first smoke test died before the page was ever served. The import is guarded and
+  the terminal falls back to `cmd.exe` on plain pipes. `runner.stop()` also used
+  `os.getpgid`/`signal.SIGKILL`, which Windows lacks; "Stop" would have raised
+  AttributeError (not the OSError it caught) instead of stopping the solver.
+  `gui/tests/windows_import_audit.py` now imports the whole backend with every
+  POSIX-only module blocked and greps the code (comments and docstrings excluded)
+  for unguarded POSIX calls, so this class of failure is caught on Linux in CI.
 - **Windows packaging fixes found without Windows.** The `.bat` launcher set
   `FOAMFLOW_WORKSPACE`, but the backend reads `FOAMGUI_WORKSPACE`, so the
   `%LOCALAPPDATA%` workspace override was ignored; both MSI shortcuts pointed at
