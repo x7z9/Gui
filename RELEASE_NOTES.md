@@ -1,4 +1,4 @@
-# FoamFlow Studio 2.0.0 — desktop GUI for OpenFOAM v14
+# FoamFlow Studio 2.0.1 — desktop GUI for OpenFOAM v14
 
 The first release you can **install as a Linux application** — and the first one
 hardened for machines that are not a single-user sandbox.
@@ -12,12 +12,17 @@ hardened for machines that are not a single-user sandbox.
 
 | Artifact | Size | Install |
 |---|---|---|
-| `foamflow-studio_2.0.0_all.deb` | ~0.2 MB | `sudo apt install ./foamflow-studio_2.0.0_all.deb` → start **FoamFlow Studio** from the applications menu |
-| `FoamFlow-Studio-2.0.0-x86_64.AppImage` | ~0.2 MB | `chmod +x` and run — nothing to install |
-| `foamflow-studio-2.0.0.tar.gz` | ~0.2 MB | `tar xzf … && ./foamflow-studio-2.0.0/install.sh` → `~/.local/bin/foamflow` (no root) |
-| `foamflow_studio-2.0.0-py3-none-any.whl` | ~0.15 MB | `pip install 'foamflow-studio[full]'` → `foamflow` |
+| `foamflow-studio_2.0.1_all.deb` | ~0.2 MB | `sudo apt install ./foamflow-studio_2.0.1_all.deb` → start **FoamFlow Studio** from the applications menu |
+| `FoamFlow-Studio-2.0.1-x86_64.AppImage` | ~0.2 MB | `chmod +x` and run — nothing to install |
+| `foamflow-studio-2.0.1.tar.gz` | ~0.2 MB | `tar xzf … && ./foamflow-studio-2.0.1/install.sh` → `~/.local/bin/foamflow` (no root) |
+| `foamflow_studio-2.0.1-py3-none-any.whl` | ~0.15 MB | `pip install 'foamflow-studio[full]'` → `foamflow` |
 
 Verify with `sha256sum -c SHA256SUMS`.
+
+**First run without FastAPI** — the launcher prepares a private Python environment
+once (`~/.local/share/foamflow-studio/.venv`, ~2 MB, no root) if the system Python
+lacks the two server packages. Package-managed machines set
+`FOAMFLOW_NO_AUTOINSTALL=1` and install `python3-fastapi`.
 
 **Recommended companions** (the app runs without them and tells you what is missing):
 `python3-numpy python3-pandas python3-matplotlib python3-sklearn python3-gi gir1.2-webkit2-4.1`.
@@ -70,6 +75,12 @@ The last two give the **native window**; without them `foamflow` opens your brow
 33 security checks       python3 gui/tests/security_audit.py
 27 release checks        python3 gui/tests/test_release.py --all
 ```
+
+## From 2.0.0 to 2.0.1
+
+* The `.deb`/tarball no longer die with `ModuleNotFoundError: fastapi` on a clean
+  machine — the launcher bootstraps a private environment and re-execs.
+* `foamflow --log-level debug` for tracing; CI is green (GUI suite + packaging job).
 
 ## Known limitations
 
