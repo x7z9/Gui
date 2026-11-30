@@ -68,6 +68,11 @@ def _rows_from_metrics(rows: list[dict]) -> dict:
 # therefore describes the trend (falling / flat / rising over the last window) and
 # never extrapolates to a target that the run is not approaching.
 FLAT_BAND = 0.02          # less than 2% change over the window = flat (in log10)
+# A residual that has already reached a small value and then drifts up by a few
+# percent is sitting on its discretisation floor, not diverging.  "Rising" has to be
+# reserved for a run in trouble, so a small level gets a wider band.
+FLOOR_LEVEL = 1e-2        # below this, a residual is "small" for forecast purposes
+FLOOR_BAND = 0.12         # 0.12 decades ≈ 32 % over the window still counts as flat
 
 
 def _trend(y):
@@ -98,7 +103,8 @@ def live_forecast(rows: list[dict], *, target: float = 1e-4,
         slope, r2, change = _trend(y)
         last_it, last_val = float(pts[-1][0]), float(pts[-1][1])
         per_iter = float(np.mean(np.diff([p[0] for p in pts]))) or 1.0
-        if abs(change) < FLAT_BAND:
+        band = FLOOR_BAND if last_val <= FLOOR_LEVEL else FLAT_BAND
+        if abs(change) < band:
             status, iters_left = "flat", None
         elif slope < 0:
             status = "falling"

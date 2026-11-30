@@ -62,10 +62,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   around a floor and told the user to stop a perfectly healthy run. It now fits a
   window, has a flat band, and says "converged / steady (that is the goal in a
   transient run)".
+- **The live forecast called a run in its final, healthy state "rising".** The demo's
+  Ux residual reaches its floor and then breathes up ~16 %; with a 0.02-decade flat
+  band that counted as divergence, so a finished 200-step run was told to "stop it
+  and reduce deltaT". A residual below 1e-2 now gets a 0.12-decade band (the floor
+  breathing), a genuine blow-up and a large rising residual are still named.
 - **"Iterations left" was meaningless for transient runs** — the axis came from
   simulation time. The forecast uses the iteration/step column when it exists.
 - `POST /api/predict/watch/{job}` returned a second watcher that doubled the
   websocket traffic; watchers are now keyed by job.
+- The forecast strip said "waiting for residuals" forever if a run ended before it
+  produced 12 samples; it now says "run finished" and explains why there is no
+  forecast.
 - **The demo solver's residuals were not residuals.** It reported the raw
   imbalance of the discrete equations (units of m/s² and p/m²), so the pressure
   "residual" sat at 4.18 forever and the analysis compared it with 1e-4 — a

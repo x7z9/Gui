@@ -108,7 +108,9 @@ def residual_story(case: str, field: str = "U") -> dict:
         # A trend has to be worth naming: 0.05 decades (a 12 % change) across the
         # fitted window.  Anything smaller is the residual floor breathing, and
         # calling that "diverging" sends people to fix a run that is fine.
-        band = 0.05 / max(span, 1.0)
+        # A residual already at a small value gets a wider band: drifting up 30 %
+        # from 5e-5 is the floor breathing, not a diverging run.
+        band = (0.12 if last_val <= 1e-2 else 0.05) / max(span, 1.0)
         if slope < -band:
             eta = (math.log10(last_val) - math.log10(1e-4)) / slope
             eta = int(max(0, min(50000, eta)))

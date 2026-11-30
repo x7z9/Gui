@@ -207,8 +207,17 @@ export async function renderSolver(params = {}) {
       appendLog(`→ finished: ${p.status}${p.error ? ' (' + p.error + ')' : ''}`);
       api.get(`/api/predict/live/${currentJob}`).then((r) => {
         const f = r.forecast || {};
+        const chip = view.querySelector('#fc-verdict');
         const el = view.querySelector('#fc-detail');
-        if (el && f.available) el.textContent = `final forecast was: ${f.verdict}`;
+        if (chip) {
+          chip.className = 'chip';
+          chip.textContent = 'forecast: run finished';
+        }
+        if (el) {
+          el.textContent = f.available
+            ? `final forecast was: ${f.verdict}`
+            : 'the run was too short for a residual forecast (needs ~12 samples)';
+        }
       }).catch(() => {});
       drawCharts(currentJob); updateKpis(state.metrics.get(currentJob) || []);
       toast(`${p.title}: ${p.status}`, p.status === 'failed' ? 'bad' : 'good');
