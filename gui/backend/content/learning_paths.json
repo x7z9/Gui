@@ -8,13 +8,41 @@
       "minutes": 10,
       "goal": "Run a 2-D lid-driven cavity and see the velocity field and a live residual graph.",
       "steps": [
-        {"page": "home", "do": "Read the 5 big cards. Green = ready, orange = needs one click, red = blocked.", "why": "You always know what the machine can do before you start."},
-        {"page": "pre", "do": "Press “Create from tutorial” → group incompressibleFluid → case cavity → name myFirstCavity.", "why": "A tutorial case already has a mesh recipe, physics and boundary conditions that are known to work."},
-        {"page": "pre", "do": "Open the Boundary conditions card and look at U and p for the patch movingWall. It says type fixedValue, value (1 0 0) — that is the lid sliding to the right.", "why": "Boundary conditions are where the physics enters a case."},
-        {"page": "solver", "do": "Choose controller foamRun, solver module incompressibleFluid, endTime 0.5, deltaT 0.001. Press Start.", "why": "The solver reads system/controlDict and marches time forward. Watch the log on the right and the residual chart below."},
-        {"page": "solver", "do": "While it runs, type “ls” in the terminal dock at the bottom.", "why": "The terminal is a real shell inside the case directory — you are never locked out."},
-        {"page": "post", "do": "Press “Residuals”, then “Field map” for U magnitude, then “Timeline” to animate the time steps.", "why": "Post-processing proves the solution converged and shows the flow pattern."},
-        {"page": "post", "do": "Press “Download report (HTML)” and open it.", "why": "One file with the plots and numbers you can send to a colleague or a teacher."}
+        {
+          "page": "home",
+          "do": "Read the 5 big cards. Green = ready, orange = needs one click, red = blocked.",
+          "why": "You always know what the machine can do before you start."
+        },
+        {
+          "page": "pre",
+          "do": "Press “Create from tutorial” → group incompressibleFluid → case cavity → name myFirstCavity.",
+          "why": "A tutorial case already has a mesh recipe, physics and boundary conditions that are known to work."
+        },
+        {
+          "page": "pre",
+          "do": "Open the Boundary conditions card and look at U and p for the patch movingWall. It says type fixedValue, value (1 0 0) — that is the lid sliding to the right.",
+          "why": "Boundary conditions are where the physics enters a case."
+        },
+        {
+          "page": "solver",
+          "do": "On the Solver page pick the case, leave “demo solver” unticked if OpenFOAM is built, cores 1, and press Start. Before that, on Pre-process → Time settings, set endTime 0.5 and deltaT 0.001.",
+          "why": "The solver reads system/controlDict and marches time forward. Watch the log on the right and the residual chart below."
+        },
+        {
+          "page": "solver",
+          "do": "While it runs, type “ls” in the terminal dock at the bottom.",
+          "why": "The terminal is a real shell inside the case directory — you are never locked out."
+        },
+        {
+          "page": "post",
+          "do": "Press “Residuals”, then “Field map” for U magnitude, then “Timeline” to animate the time steps.",
+          "why": "Post-processing proves the solution converged and shows the flow pattern."
+        },
+        {
+          "page": "post",
+          "do": "Press “Download report (HTML)” and open it.",
+          "why": "One file with the plots and numbers you can send to a colleague or a teacher."
+        }
       ]
     },
     {
@@ -23,11 +51,31 @@
       "minutes": 20,
       "goal": "Mesh an STL with snappyHexMesh and run an external flow.",
       "steps": [
-        {"page": "pre", "do": "Create from tutorial → incompressibleFluid → motorBike (or airFoil2D for a 2-D quick start).", "why": "The case already contains a triSurface/ folder with the STL and a snappyHexMeshDict."},
-        {"page": "pre", "do": "Replace tutorials/resources/geometry/*.stl with your own file (same name) or upload it on the Files card.", "why": "snappyHexMesh reads the STL by name from constant/triSurface."},
-        {"page": "pre", "do": "Press “Mesh pipeline” → Run blockMesh, then surfaceCheck, then snappyHexMesh, then checkMesh.", "why": "Background mesh → surface check → refinement → quality report. checkMesh must say “Mesh OK”."},
-        {"page": "solver", "do": "Set the free-stream velocity on the inlet patch (Boundary conditions → U → inlet → flowRateVelocity or fixedValue).", "why": "The inlet value is the physical case you are simulating."},
-        {"page": "post", "do": "Forces are already configured: open the Forces chart after the run.", "why": "forceCoeffs writes lift/drag history, the number engineers care about."}
+        {
+          "page": "pre",
+          "do": "Create from tutorial → incompressibleFluid → motorBike (or airFoil2D for a 2-D quick start).",
+          "why": "The case already contains a triSurface/ folder with the STL and a snappyHexMeshDict."
+        },
+        {
+          "page": "pre",
+          "do": "Replace tutorials/resources/geometry/*.stl with your own file (same name) or upload it on the Files card.",
+          "why": "snappyHexMesh reads the STL by name from constant/triSurface."
+        },
+        {
+          "page": "pre",
+          "do": "Press the mesh buttons in order: blockMesh → surfaceCheck → snappyHexMesh → checkMesh.",
+          "why": "Background mesh → surface check → refinement → quality report. checkMesh must say “Mesh OK”."
+        },
+        {
+          "page": "solver",
+          "do": "Set the free-stream velocity on the inlet patch (Boundary conditions → U → inlet → flowRateVelocity or fixedValue).",
+          "why": "The inlet value is the physical case you are simulating."
+        },
+        {
+          "page": "post",
+          "do": "Forces are already configured: open the Forces chart after the run.",
+          "why": "forceCoeffs writes lift/drag history, the number engineers care about."
+        }
       ]
     },
     {
@@ -36,10 +84,26 @@
       "minutes": 15,
       "goal": "Use all CPU cores with parallel runs, then check mesh quality.",
       "steps": [
-        {"page": "pre", "do": "Open the Parallel card → number of subdomains = number of CPU cores → write decomposeParDict.", "why": "OpenFOAM splits one mesh into N pieces so N cores work at once."},
-        {"page": "solver", "do": "Set cores = N and press Start. The log starts with “mpirun … foamRun -parallel”.", "why": "The GUI runs decomposePar, mpirun, and reconstructPar for you."},
-        {"page": "post", "do": "Press “Reconstruct” when finished so results are in one set of time folders.", "why": "Post-processing tools expect a single mesh."},
-        {"page": "pre", "do": "If the run is still slow: check checkMesh output (max non-orthogonality < 70), reduce endTime, or increase deltaT carefully while watching max Courant number < 1.", "why": "Speed comes from a better mesh and larger stable time step, not just cores."}
+        {
+          "page": "pre",
+          "do": "Open the Parallel card → number of subdomains = number of CPU cores → write decomposeParDict.",
+          "why": "OpenFOAM splits one mesh into N pieces so N cores work at once."
+        },
+        {
+          "page": "solver",
+          "do": "Set cores = N and press Start. The log starts with “mpirun … foamRun -parallel”.",
+          "why": "The GUI runs decomposePar, mpirun, and reconstructPar for you."
+        },
+        {
+          "page": "post",
+          "do": "Press “Reconstruct” when finished so results are in one set of time folders.",
+          "why": "Post-processing tools expect a single mesh."
+        },
+        {
+          "page": "pre",
+          "do": "If the run is still slow: check checkMesh output (max non-orthogonality < 70), reduce endTime, or increase deltaT carefully while watching max Courant number < 1.",
+          "why": "Speed comes from a better mesh and larger stable time step, not just cores."
+        }
       ]
     },
     {
@@ -48,11 +112,31 @@
       "minutes": 15,
       "goal": "Generate post-processing scripts, install the packages, and train an ML model that predicts end-time metrics from early iterations.",
       "steps": [
-        {"page": "auto", "do": "Toggle the options you need and press “Generate script”. The file appears in gui/automation/ and its path is shown.", "why": "Code you can read, edit and keep in version control beats a black box."},
-        {"page": "auto", "do": "Press “Install packages” (creates gui/workspace/.venv and pip-installs requirements.txt).", "why": "Isolated environment: nothing breaks your system python."},
-        {"page": "post", "do": "Run a simulation, then press “Build dataset”.", "why": "Turns log + time directories into a tidy CSV (one row per time step)."},
-        {"page": "ml", "do": "Press “Train model” with the run selected, then “Predict” for a new run.", "why": "Shows the idea of early-stopping: learn from the first 20% of iterations what the final result will be."},
-        {"page": "ml", "do": "Press “Simulate new run” to see the model run on data it has never seen.", "why": "Never trust a model that was only tested on its training data."}
+        {
+          "page": "auto",
+          "do": "Toggle the options you need and press “Generate script”. The file appears in gui/automation/ and its path is shown.",
+          "why": "Code you can read, edit and keep in version control beats a black box."
+        },
+        {
+          "page": "auto",
+          "do": "Press “Install packages” (creates gui/workspace/.venv and pip-installs requirements.txt).",
+          "why": "Isolated environment: nothing breaks your system python."
+        },
+        {
+          "page": "post",
+          "do": "Run a simulation, then press “Build dataset”.",
+          "why": "Turns log + time directories into a tidy CSV (one row per time step)."
+        },
+        {
+          "page": "ml",
+          "do": "Press “Train model” with the run selected, then “Predict” for a new run.",
+          "why": "Shows the idea of early-stopping: learn from the first 20% of iterations what the final result will be."
+        },
+        {
+          "page": "ml",
+          "do": "Press “Simulate new run” to see the model run on data it has never seen.",
+          "why": "Never trust a model that was only tested on its training data."
+        }
       ]
     },
     {
@@ -61,10 +145,82 @@
       "minutes": 10,
       "goal": "Produce a self-contained HTML report and CSV exports.",
       "steps": [
-        {"page": "post", "do": "Select the run, press “Timeline” to build the animation frames.", "why": "Shows the flow developing over time in one view."},
-        {"page": "post", "do": "Press “Residuals” and “Forces” to generate the quantitative plots.", "why": "Convergence evidence is what reviewers ask for."},
-        {"page": "post", "do": "Press “CSV per run” to export the dataset.", "why": "Numbers for spreadsheets / papers."},
-        {"page": "post", "do": "Press “HTML report”. Open it in a browser or attach it to an email.", "why": "Self-contained: images embedded, no server needed."}
+        {
+          "page": "post",
+          "do": "Select the run, press “Timeline” to build the animation frames.",
+          "why": "Shows the flow developing over time in one view."
+        },
+        {
+          "page": "post",
+          "do": "Press “Residuals” and “Forces” to generate the quantitative plots.",
+          "why": "Convergence evidence is what reviewers ask for."
+        },
+        {
+          "page": "post",
+          "do": "Press “CSV per run” to export the dataset.",
+          "why": "Numbers for spreadsheets / papers."
+        },
+        {
+          "page": "post",
+          "do": "Press “HTML report”. Open it in a browser or attach it to an email.",
+          "why": "Self-contained: images embedded, no server needed."
+        }
+      ]
+    },
+    {
+      "id": "read-the-history",
+      "title": "I want the numbers, not just pictures",
+      "minutes": 8,
+      "goal": "Add a function object, run, and read the history it writes into postProcessing/.",
+      "steps": [
+        {
+          "page": "pre",
+          "do": "Open the case → “Function objects” card → press “Point probes” (or “Forces on a patch”).",
+          "why": "A function object makes the solver write extra data while it runs; you do not have to re-run to get it later."
+        },
+        {
+          "page": "pre",
+          "do": "Look at system/functions in the Files card. controlDict now contains functions { #include \"functions\" }.",
+          "why": "This is the whole trick: the dictionary is only read when controlDict includes it."
+        },
+        {
+          "page": "solver",
+          "do": "Press Start and watch the log. The probe/force lines appear as time advances.",
+          "why": "Function objects are evaluated every time step, inside the solver — not afterwards."
+        },
+        {
+          "page": "post",
+          "do": "Press “read function objects”. Every file in postProcessing/ is listed with its columns and first/last values.",
+          "why": "This is the raw material for spreadsheets, plots and the prediction models."
+        }
+      ]
+    },
+    {
+      "id": "is-this-real",
+      "title": "Is this a real simulation or a demo?",
+      "minutes": 5,
+      "goal": "Tell real OpenFOAM runs, demo runs and simulated build output apart — the GUI always says which is which.",
+      "steps": [
+        {
+          "page": "home",
+          "do": "Read the “OpenFOAM … is ready / is not compiled yet” card.",
+          "why": "It is the single source of truth for whether real solver binaries exist on this machine."
+        },
+        {
+          "page": "install",
+          "do": "A build log whose lines start with DEMO is a rehearsal: nothing was compiled.",
+          "why": "The demo build exists so you can try the buttons; it refuses to pretend it produced binaries."
+        },
+        {
+          "page": "solver",
+          "do": "A run title starting with “DEMO solve” is the built-in Taylor–Green solver.",
+          "why": "It integrates a known exact solution on a real grid and writes real OpenFOAM files — but it is not your geometry."
+        },
+        {
+          "page": "post",
+          "do": "Every report and dataset states which engine produced it.",
+          "why": "Results you share should never be ambiguous about their origin."
+        }
       ]
     }
   ]

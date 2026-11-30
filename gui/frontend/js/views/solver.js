@@ -1,5 +1,6 @@
 /* Solver — start a run, watch it live, type in the terminal, inspect history. */
-import { api, h, esc, fmt, state, toast, on, lineChart, setDock, ensureTerminal, go } from '../app.js';
+import { api, h, esc, fmt, state, toast, on, lineChart, setDock, ensureTerminal, go,
+         recall, remember } from '../app.js';
 
 export async function renderSolver(params = {}) {
   const [cases, runs, sys] = await Promise.all([
@@ -113,7 +114,7 @@ export async function renderSolver(params = {}) {
   const chartTime = view.querySelector('#chart-time');
   const progress = view.querySelector('#progress');
   let autoscroll = true;
-  let currentJob = params.jobId || state.activeJobId || null;
+  let currentJob = params.jobId || state.activeJobId || recall('lastJob') || null;
 
   const appendLog = (line) => {
     log.innerHTML += `${esc(line)}\n`;
@@ -149,6 +150,7 @@ export async function renderSolver(params = {}) {
   async function attach(jobId) {
     currentJob = jobId;
     state.activeJobId = jobId;
+    remember('lastJob', jobId);
     const job = state.jobs.get(jobId) || await api.get(`/api/run/${jobId}`).catch(() => null);
     view.querySelector('#console-job').textContent = job ? `${job.title} · ${job.status}` : jobId;
     view.querySelector('#live-sub').textContent = job

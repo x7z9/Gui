@@ -128,6 +128,20 @@ export function pruneListeners() {
   }
 }
 
+/** The page that is on screen right now (for reload / deep-link restore). */
+export function currentView() {
+  return (location.hash || '#home').slice(1).split('/')[0] || 'home';
+}
+
+/** Remember which case and run a page was showing (used by reload / deep links). */
+export function remember(what, value) {
+  try { localStorage.setItem(`ff.${what}`, String(value || '')); } catch { /* private mode */ }
+}
+
+export function recall(what) {
+  try { return localStorage.getItem(`ff.${what}`) || null; } catch { return null; }
+}
+
 /** Start a fresh page generation (called by the router and by tests). */
 export function newView() {
   state.viewGen += 1;
@@ -170,6 +184,7 @@ function handle(kind, p) {
     if (p.event === 'started') {
       state.activeJobId = p.id;
       if (p.meta?.case) setCase(p.meta.case);
+      if (p.kind === 'solve' && p.meta?.case) localStorage.setItem('ff.lastJob', p.id);
     }
     if (p.event === 'exit') {
       if (state.activeJobId === p.id) state.activeJobId = null;
@@ -215,6 +230,10 @@ export function setDock(open) {
   const dock = document.getElementById('dock');
   dock.dataset.collapsed = open ? 'false' : 'true';
   document.getElementById('dock-toggle').textContent = open ? '▾' : '▸';
+  try {
+    localStorage.setItem('ff.dock', open ? 'open' : 'closed');
+    localStorage.setItem('ff.dockSeen', '1');
+  } catch { /* private mode */ }
 }
 
 const TERM_BACKLOG = 500;      // lines kept in the dock (a pty can emit thousands)
@@ -456,10 +475,17 @@ export async function refreshSystem(force = false) {
 
 async function boot() {
   connectWS();
+  // the terminal dock remembers whether you left it open
+  try {
+    // only an explicit choice by the user is restored (see setDock)
+    if (localStorage.getItem('ff.dockSeen') && localStorage.getItem('ff.dock') === 'closed') {
+      setDock(false);
+    }
+  } catch { /* private mode */ }
   await refreshSystem();
   const start = (location.hash || '#home').slice(1).split('/')[0];
   await go(VIEWS[start] ? start : 'home');
-  setDock(true);
+  if (document.getElementById('dock').dataset.collapsed !== 'false') setDock(true);
   ensureTerminal().catch(() => {});
 }
 boot();

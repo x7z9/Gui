@@ -14,7 +14,7 @@ is wired to a real program:
 | 5b. History | **Pre-process → function objects** | One-click physics presets and function objects (forces, probes, `fieldMinMax`, `yPlus`, residuals) — the solver writes them into `postProcessing/` and the GUI reads them back. |
 | 6. Automate | **Automation** | Ready-made Python scripts (`postprocess.py`, `full_pipeline.py`, `sweep.py`, `watch_run.py`) plus a raw-command runner and an interactive terminal. |
 | 7. Predict | **Predict** | Trains a model on your own finished runs and predicts outcomes / early stopping, with cross-validated scores and an honest caveat about sample size. |
-| 8. Learn | **Learn** | Guided paths, glossary, and a map of the OpenFOAM source tree (`docs/STRUCTURE-OpenFOAM-14.md`). |
+| 8. Learn | **Learn** | Seven guided tours (first simulation, own geometry, run faster, Python & ML, reporting, reading the history, real-vs-demo), a glossary, and a map of the OpenFOAM source tree (`docs/STRUCTURE-OpenFOAM-14.md`). |
 | — | **Tools** | Environment report, any OpenFOAM utility, any shell command, workspace browser. |
 
 Everything is one FastAPI process serving a static ES-module front-end, so there
