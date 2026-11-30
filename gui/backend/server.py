@@ -387,6 +387,34 @@ async def mesh_run(name: str, step: str, payload: dict | None = None):
         return err(str(exc))
 
 
+@app.get("/api/presets")
+async def presets():
+    """Function-object and boundary-condition presets the UI offers."""
+    return ok({"functionObjects": cases.function_presets(), "boundaries": cases.bc_presets()})
+
+
+@app.post("/api/case/{name}/function")
+async def case_function(name: str, payload: dict):
+    """Add one preset function object (forces, probes, yPlus …) to system/functions."""
+    try:
+        return ok(cases.set_function_object_named(
+            payload["preset"], name, patch=payload.get("patch", ""),
+            fields=" ".join(payload.get("fields", [])) if isinstance(payload.get("fields"), list)
+            else payload.get("fields", ""),
+            points=payload.get("points", "")))
+    except (caseio.CaseError, KeyError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/boundary-preset")
+async def case_boundary_preset(name: str, payload: dict):
+    """Apply a named BC preset (inlet velocity, outlet pressure …) to one patch."""
+    try:
+        return ok(cases.apply_bc_preset(name, payload["preset"], payload["patch"]))
+    except (caseio.CaseError, KeyError, OSError) as exc:
+        return err(str(exc))
+
+
 @app.post("/api/case/{name}/utility")
 async def case_utility(name: str, payload: dict):
     """Run any OpenFOAM utility inside a case (foamToVTK, postProcess, foamLog…)."""
@@ -618,6 +646,15 @@ async def post_forces(case: str):
 async def post_monitored(case: str):
     try:
         return ok(post.monitored(case))
+    except Exception as exc:
+        return err(str(exc))
+
+
+@app.get("/api/post/functions")
+async def post_functions(case: str):
+    """Everything the case's function objects have written into postProcessing/."""
+    try:
+        return ok(post.functions(case))
     except Exception as exc:
         return err(str(exc))
 

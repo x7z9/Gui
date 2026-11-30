@@ -11,6 +11,7 @@ is wired to a real program:
 | 3. Mesh | **Pre-process** | `blockMesh`, `snappyHexMesh`, `checkMesh`, `createPatch`, `decomposePar` … run as real jobs with streamed logs. |
 | 4. Solve | **Solver** | `foamRun` (solver modules) or a legacy solver, serial or `decomposePar`+`mpirun -parallel`, with live residuals, continuity, Courant number, kinetic energy, progress bar, log console and a terminal you can type into *while it runs*. Stop, `reconstructPar`, `foamToVTK`. |
 | 5. Look | **Post-process** | Residual plots, field maps (magnitude / components), time animation, force and function-object readers, dataset CSV, standalone HTML report, CSV per run. |
+| 5b. History | **Pre-process → function objects** | One-click physics presets and function objects (forces, probes, `fieldMinMax`, `yPlus`, residuals) — the solver writes them into `postProcessing/` and the GUI reads them back. |
 | 6. Automate | **Automation** | Ready-made Python scripts (`postprocess.py`, `full_pipeline.py`, `sweep.py`, `watch_run.py`) plus a raw-command runner and an interactive terminal. |
 | 7. Predict | **Predict** | Trains a model on your own finished runs and predicts outcomes / early stopping, with cross-validated scores and an honest caveat about sample size. |
 | 8. Learn | **Learn** | Guided paths, glossary, and a map of the OpenFOAM source tree (`docs/STRUCTURE-OpenFOAM-14.md`). |
@@ -97,11 +98,13 @@ Three checks, all runnable in a headless sandbox:
 ```bash
 python3 gui/check_frontend.py         # syntax, import/export and DOM-id consistency
 node    gui/smoke_frontend.mjs        # renders all nine pages in jsdom
-python3 gui/selftest.py               # 36 API checks: case → mesh → run → post → ML → terminal
+python3 gui/selftest.py               # 41 API checks: case → mesh → run → post → ML → terminal
 node    gui/smoke_ui.mjs              # clicks the real buttons and verifies the effect
 ```
 
-`gui/selftest.py` also has an `--engine openfoam` mode that asserts the *real*
+`python3 gui/selftest.py` covers 41 checks; `node gui/smoke_ui.mjs` presses 25
+buttons/pages worth of real UI. `gui/selftest.py` also has an `--engine openfoam`
+mode (51 checks) that asserts the *real*
 solver path (foamRun, `decomposePar` + `mpirun`, log parsing, `reconstructPar`,
 `foamToVTK`). Because the build sandbox cannot compile OpenFOAM, that mode is
 exercised against a stand-in prefix created by `gui/dev/fake_openfoam.py` —

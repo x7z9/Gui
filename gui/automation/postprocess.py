@@ -22,14 +22,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from gui.backend import post  # noqa: E402
+from gui.backend import post, config as C  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--case", required=True)
     ap.add_argument("--job", default=None, help="run id (for the live/metrics residuals)")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    # the sub-command is optional so that `--all` can drive everything
+    sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("residuals")
     p = sub.add_parser("field")
     p.add_argument("--field", default="U")
@@ -43,12 +44,18 @@ def main() -> int:
     p.add_argument("--component", default="mag")
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()
+    if not args.cmd and not args.all:
+        ap.error("choose a step (residuals, field, forces, dataset, report, timeline) or --all")
+    # defaults for the flags that only exist under a sub-command
+    for attr, default in (("field", "U"), ("component", "mag"), ("time", None)):
+        if not hasattr(args, attr):
+            setattr(args, attr, default)
 
     out = {}
     try:
         if args.cmd == "residuals" or args.all:
             out["residuals"] = {"image": post.plot_residuals(args.job)["image"]} if args.job else \
-                {"series": {k: len(v) for k, v in post.residual_series(REPO / "gui/workspace/cases" / args.case).items()}}
+                {"series": {k: len(v) for k, v in post.residual_series(C.CASES_DIR / args.case).items()}}
         if args.cmd == "field" or args.all:
             f = post.plot_field(args.case, args.field, args.component, args.time)
             out["field"] = f

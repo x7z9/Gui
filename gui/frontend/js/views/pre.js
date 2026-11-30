@@ -216,6 +216,24 @@ async function renderCaseWorkspace(host, name) {
       </div>
       <div id="bcview" class="small"></div>
     </div>
+
+    <div class="card">
+      <h2>One-click physics presets</h2>
+      <p class="sub">The same boundary conditions everybody types by hand, written for you —
+      with the reason attached. Choose a patch, then press a preset.</p>
+      <div class="field"><label>Patch</label>
+        <select id="preset-patch">${(bc.patches || []).map((p) => `<option>${esc(p)}</option>`).join('')}</select></div>
+      <div id="preset-list" class="btn-row" style="gap:6px;margin-top:8px"></div>
+      <div class="small muted" id="preset-msg" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Function objects (history written by the solver)</h2>
+      <p class="sub">Add one and the solver writes the data into <code class="mono">postProcessing/</code>
+      as it runs — forces, probes, y⁺, residuals, min/max. The Post-process page reads them.</p>
+      <div id="fo-list" class="btn-row" style="gap:6px"></div>
+      <div class="small muted" id="fo-msg" style="margin-top:8px"></div>
+    </div>
   </div>
 
   <div class="card">
@@ -296,6 +314,51 @@ async function renderCaseWorkspace(host, name) {
     };
   };
   bcf.onchange = drawBC; bcp.onchange = drawBC; drawBC();
+
+  // ---------------------------------------------------------------- presets
+  try {
+    const pr = await api.get('/api/presets');
+    const list = host.querySelector('#preset-list');
+    const msg = host.querySelector('#preset-msg');
+    for (const b of pr.boundaries) {
+      const btn = document.createElement('button');
+      btn.className = 'btn tiny';
+      btn.textContent = b.id;
+      btn.title = b.why;
+      btn.onclick = async () => {
+        const patch = host.querySelector('#preset-patch').value;
+        try {
+          const r = await api.post(`/api/case/${encodeURIComponent(name)}/boundary-preset`,
+            { preset: b.id, patch });
+          msg.innerHTML = `<b>${esc(b.id)}</b> → <code class="mono">${esc(patch)}</code>:
+            ${r.applied.map((a) => `<code class="mono">${esc(a.field)} = ${esc(a.type)}</code>`).join(', ')}
+            <div class="hint">${esc(r.why)}</div>`;
+          toast(`Applied ${b.id} to ${patch}`, 'good');
+          setTimeout(() => renderCaseWorkspace(host, name), 500);
+        } catch (e) { msg.innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+      };
+      list.appendChild(btn);
+    }
+    const folist = host.querySelector('#fo-list');
+    const fomsg = host.querySelector('#fo-msg');
+    for (const f of pr.functionObjects) {
+      const btn = document.createElement('button');
+      btn.className = 'btn tiny ghost';
+      btn.textContent = f.title;
+      btn.title = f.why;
+      btn.onclick = async () => {
+        const patch = host.querySelector('#preset-patch').value;
+        try {
+          await api.post(`/api/case/${encodeURIComponent(name)}/function`,
+            { preset: f.id, patch, fields: ['U', 'p'] });
+          fomsg.innerHTML = `<b>${esc(f.title)}</b> added to <code class="mono">system/functions</code>
+            <div class="hint">${esc(f.why)}</div>`;
+          toast(`${f.title} added — the solver now writes it into postProcessing/`, 'good');
+        } catch (e) { fomsg.innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+      };
+      folist.appendChild(btn);
+    }
+  } catch (e) { /* presets are optional */ }
 
   // controller / time / parallel
   host.querySelector('#btn-controller').onclick = () => {

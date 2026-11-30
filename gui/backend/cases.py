@@ -581,6 +581,137 @@ def _step_status(case: Path) -> list[dict]:
     return steps
 
 
+# --------------------------------------------------------------------------
+# function objects (post-processing that the solver writes for you)
+# --------------------------------------------------------------------------
+FUNCTION_PRESETS = {
+    "forces": {
+        "title": "Forces on a patch",
+        "why": "Writes postProcessing/forces/<time>/forces.dat — pressure and viscous "
+               "force on a patch, which the Post-process page plots.",
+        "needs": ["patch"],
+        "body": """type            forces;
+functionObjectLibs ("libforces.so");
+patches         ({patch});
+rho             rhoInf;
+rhoInf          1;
+CofR            (0 0 0);
+writeControl    timeStep;
+writeInterval   1;""",
+    },
+    "probes": {
+        "title": "Point probes",
+        "why": "Samples fields at fixed points every few steps → postProcessing/probes/0/<field>.",
+        "needs": ["fields", "points"],
+        "body": """type            probes;
+functionObjectLibs ("libsampling.so");
+fields          ({fields});
+probeLocations  ({points});
+interpolationScheme cellPoint;
+writeControl    timeStep;
+writeInterval   1;""",
+    },
+    "fieldMinMax": {
+        "title": "Field min / max",
+        "why": "One line per step with the range of every field — a cheap warning system "
+               "for blow-ups.",
+        "needs": ["fields"],
+        "body": """type            fieldMinMax;
+functionObjectLibs ("libfieldFunctionObjects.so");
+fields          ({fields});
+writeControl    timeStep;
+writeInterval   1;""",
+    },
+    "residuals": {
+        "title": "Residuals to a file",
+        "why": "Writes the linear-solver residuals into postProcessing/residuals — the "
+               "same numbers the Solver page charts, but on disk.",
+        "needs": [],
+        "body": """type            residuals;
+functionObjectLibs ("libutilityFunctionObjects.so");
+fields          (U p);
+writeControl    timeStep;
+writeInterval   1;""",
+    },
+    "wallShearStress": {
+        "title": "Wall shear stress",
+        "why": "Skin friction on walls (drag studies, separation detection).",
+        "needs": [],
+        "body": """type            wallShearStress;
+functionObjectLibs ("libfieldFunctionObjects.so");
+writeControl    writeTime;
+""",
+    },
+    "yPlus": {
+        "title": "y+",
+        "why": "Wall distance in viscous units — the number that decides whether your "
+               "turbulence model is being used correctly.",
+        "needs": [],
+        "body": """type            yPlus;
+functionObjectLibs ("libfieldFunctionObjects.so");
+writeControl    writeTime;
+""",
+    },
+}
+
+BC_PRESETS = {
+    "inlet velocity": {"fields": ["U"], "type": "fixedValue", "value": "uniform (1 0 0)",
+                       "why": "A known inflow speed. The classic inlet."},
+    "inlet pressure": {"fields": ["p"], "type": "zeroGradient", "value": None,
+                       "why": "Let the pressure follow the flow at an inlet (never fix both)."},
+    "outlet pressure": {"fields": ["p"], "type": "fixedValue", "value": "uniform 0",
+                        "why": "Anchors the pressure level somewhere in the domain."},
+    "outlet velocity": {"fields": ["U"], "type": "inletOutlet", "value": "uniform (0 0 0)",
+                        "why": "Outflow by default, switches to fixed value if backflow appears."},
+    "moving wall": {"fields": ["U"], "type": "movingWallVelocity", "value": "uniform (0 0 0)",
+                    "why": "No-slip wall that follows the mesh motion (moving-mesh cases)."},
+    "stationary wall": {"fields": ["U"], "type": "noSlip", "value": None,
+                        "why": "Zero velocity at a solid surface — the most common wall."},
+    "slip wall": {"fields": ["U"], "type": "slip", "value": None,
+                  "why": "No friction; used for symmetry and free surfaces."},
+    "2-D front/back": {"fields": ["U", "p"], "type": "empty", "value": None,
+                       "why": "Marks a one-cell-thick direction as two-dimensional."},
+}
+
+
+def function_presets() -> list[dict]:
+    return [{"id": k, **v} for k, v in FUNCTION_PRESETS.items()]
+
+
+def bc_presets() -> list[dict]:
+    return [{"id": k, **v} for k, v in BC_PRESETS.items()]
+
+
+def set_function_object_named(name: str, case: str, patch: str = "", fields: str = "",
+                              points: str = "") -> dict:
+    """Write one of the preset function objects into system/functions."""
+    if name not in FUNCTION_PRESETS:
+        raise CaseError(f"unknown function object preset {name!r}")
+    preset = FUNCTION_PRESETS[name]
+    path = case_path(case)
+    body = preset["body"].format(patch=patch or "walls", fields=fields or "U p",
+                                 points=points or "(0 0 0)")
+    caseio.set_function_object(path, name, body)
+    changes = caseio.ensure_functions_include(path)
+    return {"case": case, "name": name, "path": "system/functions", "body": body,
+            "changes": changes}
+
+
+def apply_bc_preset(case: str, preset: str, patch: str) -> dict:
+    """Apply a named boundary-condition preset to one patch, for all its fields."""
+    if preset not in BC_PRESETS:
+        raise CaseError(f"unknown boundary preset {preset!r}")
+    spec = BC_PRESETS[preset]
+    case_path(case)          # validate the case exists
+    applied = []
+    for field in spec["fields"]:
+        params = {"value": spec["value"]} if spec["value"] else {}
+        set_boundary(case, field, patch, spec["type"], params)
+        applied.append({"field": field, "type": spec["type"], "value": spec["value"]})
+    return {"case": case, "patch": patch, "preset": preset, "applied": applied,
+            "why": spec["why"]}
+
+
 def init_case_files(case: str) -> dict:
     """Write the minimal system/ + 0/ + constant/ files a fresh case needs."""
     p = case_path(case)

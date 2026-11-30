@@ -68,12 +68,15 @@ export async function renderPost(params = {}) {
       </div>
 
       <div class="card">
-        <h2>Forces & monitored data</h2>
-        <p class="sub">From <code class="mono">postProcessing/</code>. These come from the case's function objects (forces, probes, averages).</p>
+        <h2>Function objects & probes</h2>
+        <p class="sub">Everything the case wrote into <code class="mono">postProcessing/</code> while it ran:
+        forces, probe samples, y⁺, min/max, residuals. Add one on the Pre-process page if the list is empty.</p>
         <div class="btn-row" style="margin-bottom:10px">
-          <button class="btn tiny" id="btn-forces">forces</button>
+          <button class="btn tiny" id="btn-funcs">read function objects</button>
+          <button class="btn tiny" id="btn-forces">forces plot</button>
           <button class="btn tiny" id="btn-mon">monitored files</button>
         </div>
+        <div id="func-wrap"><div class="empty">Nothing loaded.</div></div>
         <div id="force-wrap"><div class="empty">Nothing loaded.</div></div>
       </div>
     </div>
@@ -151,6 +154,33 @@ export async function renderPost(params = {}) {
     } catch (e) { wrap.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   };
 
+  view.querySelector('#btn-funcs').onclick = async () => {
+    const box = view.querySelector('#func-wrap');
+    box.innerHTML = '<div class="empty"><span class="spin"></span> reading postProcessing/…</div>';
+    try {
+      const r = await api.get(`/api/post/functions?case=${encodeURIComponent(caseSel.value)}`);
+      if (!r.available) {
+        box.innerHTML = `<div class="empty">${esc(r.hint || 'Nothing in postProcessing/ yet.')}</div>`;
+        return;
+      }
+      box.innerHTML = r.objects.map((o) => `
+        <div class="card tight" style="background:var(--panel-2);margin-top:8px">
+          <b>${esc(o.name)}</b>
+          <span class="chip">${o.numeric} numeric file${o.numeric === 1 ? '' : 's'}</span>
+          <span class="small muted">${o.kinds.map(esc).join(' · ')}</span>
+          ${o.files.map((f) => `
+            <div style="margin-top:8px">
+              <div class="small mono">${esc(f.path)} · ${fmt.bytes(f.bytes)} · ${f.rows} rows</div>
+              ${f.kind === 'numeric' && f.last
+                ? `<div class="small muted">first ${f.first.slice(0, 4).map((v) => fmt.num(v, 4)).join(', ')}
+                     → last ${f.last.slice(0, 4).map((v) => fmt.num(v, 4)).join(', ')}</div>`
+                : ''}
+              <pre class="log" style="max-height:120px;margin-top:6px">${esc(f.preview)}</pre>
+              <a class="btn tiny ghost" href="${f.url}&download=true">download</a>
+            </div>`).join('')}
+        </div>`).join('');
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  };
   view.querySelector('#btn-forces').onclick = async () => {
     const wrap = view.querySelector('#force-wrap');
     try {

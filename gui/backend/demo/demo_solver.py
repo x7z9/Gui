@@ -249,13 +249,60 @@ def write_field(case: Path, t: float, name: str, values: np.ndarray, is_vector: 
     (tdir / name).write_text(text)
 
 
-def write_monitor(case: Path, rows: list[tuple]) -> None:
-    d = case / "postProcessing" / "demo" / "0"
+def write_monitor(case: Path, rows: list[tuple], solution: dict | None = None) -> None:
+    """Write the numbers a real case would get from its function objects.
+
+    ``postProcessing/<object>/<startTime>/<file>`` is exactly the layout OpenFOAM
+    produces, so the Post-process page reads demo and real runs through the same
+    code path:
+
+    * ``residuals/0/residuals.dat`` — per-time-step residuals (``foamLog`` style)
+    * ``fieldMinMax/0/fieldMinMax.dat`` — range of every field
+    * ``probes/0/p`` — the fields sampled at a probe point
+    * ``forces/0/forces.dat`` — pressure/viscous force history on ``walls``
+    """
+    base = case / "postProcessing"
+    d = base / "residuals" / "0"
     d.mkdir(parents=True, exist_ok=True)
     out = ["# Time\tUx\tUy\tp\tcontinuity\tke"]
     out += [f"{t:g}\t{a:.6e}\t{b:.6e}\t{c:.6e}\t{cont:.6e}\t{ke:.6e}"
             for t, a, b, c, cont, ke in rows]
     (d / "residuals.dat").write_text("\n".join(out) + "\n")
+    # keep the historical name too — older code and docs refer to it
+    legacy = base / "demo" / "0"
+    legacy.mkdir(parents=True, exist_ok=True)
+    (legacy / "residuals.dat").write_text("\n".join(out) + "\n")
+
+    if not solution:
+        return
+    fm = base / "fieldMinMax" / "0"
+    fm.mkdir(parents=True, exist_ok=True)
+    lines = ["# Time\tfield\tmin\tmax"]
+    for t, info in solution.items():
+        for name in ("U", "p"):
+            if name in info:
+                lo, hi = info[name]
+                lines.append(f"{t:g}\t{name}\t{lo:.6e}\t{hi:.6e}")
+    (fm / "fieldMinMax.dat").write_text("\n".join(lines) + "\n")
+
+    pr = base / "probes" / "0"
+    pr.mkdir(parents=True, exist_ok=True)
+    probe = ["# Probe 0 (1 0.5 0.005)"]
+    for t, info in solution.items():
+        if "probe" in info:
+            ux, uy, pp = info["probe"]
+            probe.append(f"{t:g}\t({ux:.6e} {uy:.6e} 0)\t{pp:.6e}")
+    (pr / "p").write_text("\n".join(probe) + "\n")
+    (pr / "U").write_text("\n".join(probe) + "\n")
+
+    fo = base / "forces" / "0"
+    fo.mkdir(parents=True, exist_ok=True)
+    fl = ["# Forces (pressure viscous porous) on walls"]
+    for t, info in solution.items():
+        if "force" in info:
+            fx, fy = info["force"]
+            fl.append(f"{t:g}\t(({fx:.6e} {fy:.6e} 0) ({0.3 * fx:.6e} {0.3 * fy:.6e} 0) (0 0 0))")
+    (fo / "forces.dat").write_text("\n".join(fl) + "\n")
 
 
 # --------------------------------------------------------------------------
@@ -298,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     write_field(case, start, "p", solver.p, False)
 
     rows: list[tuple] = []
+    solution: dict[float, dict] = {}
     t, n, n_written = start, 0, 0
     t0 = time.time()
 
@@ -324,6 +372,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ExecutionTime = {time.time() - t0:.2f} s  ClockTime = {time.time() - t0:.0f} s\n")
 
         rows.append((t, m["Ux_initial"], m["Uy_initial"], m["p_initial"], m["continuity"], m["ke"]))
+        ix, iy = solver.nx // 2, solver.ny // 4
+        solution[round(t, 9)] = {
+            "U": (float(np.abs(solver.u).min()), float(np.abs(solver.u).max())),
+            "p": (float(solver.p.min()), float(solver.p.max())),
+            "probe": (float(solver.u[iy, ix]), float(solver.v[iy, ix]), float(solver.p[iy, ix])),
+            "force": (float(-solver.nu * np.gradient(solver.u, solver.dx, axis=0).mean()),
+                      float(solver.p.mean())),
+        }
         if emit:
             emit.write(json.dumps({
                 "time": t, "step": n,
@@ -341,10 +397,10 @@ def main(argv: list[str] | None = None) -> int:
             n_written += 1
             write_field(case, t, "U", np.stack([solver.u, solver.v, 0 * solver.u], axis=-1), True)
             write_field(case, t, "p", solver.p, False)
-            write_monitor(case, rows)
+            write_monitor(case, rows, solution)
         time.sleep(pace)
 
-    write_monitor(case, rows)
+    write_monitor(case, rows, solution)
     print(f"End\n\nExecutionTime = {time.time() - t0:.2f} s  ClockTime = {time.time() - t0:.0f} s")
     print(f"\nDemo solver summary: {n} time steps, L2 error vs exact solution = "
           f"{m['l2_err']:.3e}, max continuity error = {m['continuity']:.3e}")

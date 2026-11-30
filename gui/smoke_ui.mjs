@@ -210,6 +210,11 @@ if (link) {
   const r = await nodeFetch(BASE + link.getAttribute('href'));
   check(r.ok, 'Post: report link downloads', String(r.status));
 }
+await click('#btn-funcs');
+await sleep(1200);
+check($('#func-wrap').textContent.length > 20 &&
+  !/reading postProcessing/.test($('#func-wrap').textContent),
+  'Post: function objects read from postProcessing/', $('#func-wrap').textContent.slice(0, 120));
 await click('#btn-forces');
 await sleep(1200);
 check($('#force-wrap').innerHTML.length > 20, 'Post: forces panel answered (data or “no forces”)');

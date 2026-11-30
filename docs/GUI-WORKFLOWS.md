@@ -107,6 +107,21 @@ Creates the four dictionaries every case needs, plus initial fields:
 * **Boundary conditions** → `0/<field>` `boundaryField`: type + value. The editor
   writes the entry back with a correct OpenFOAM value format (`uniform (1 0 0)`,
   `uniform 0`, `$internalField`) and explains which types need a value.
+* **Physics presets** → one click per patch: *inlet velocity*, *outlet pressure*,
+  *outlet velocity* (`inletOutlet`), *stationary wall* (`noSlip`), *slip wall*,
+  *moving wall*, *2-D front/back* (`empty`). Each button states what it does in
+  one sentence, so you are not guessing between 40 boundary-condition types.
+* **Function objects** → *forces*, *probes*, *fieldMinMax*, *residuals*,
+  *yPlus*, *wallShearStress* are written into `system/functions`, and `controlDict`
+  is given the `functions { #include "functions" }` entry that makes the solver
+  read them. The solver then writes the history into `postProcessing/` while it
+  runs, and the Post-process page reads it back:
+
+  ```
+  postProcessing/forces/<startTime>/forces.dat
+  postProcessing/probes/<startTime>/U, p
+  postProcessing/fieldMinMax/<startTime>/fieldMinMax.dat
+  ```
 * **Raw file editor** → any dictionary in the case, with a validation error if the
   braces do not balance. Useful for `system/fvSchemes`, `system/snappyHexMeshDict`,
   `constant/turbulenceProperties`, `transportProperties` …
@@ -196,7 +211,8 @@ during a run *can* take effect).
 | Field map | `dumps.render_field(case, field, time)` | reads `constant/polyMesh` (points/faces/owner/neighbour/boundary) and `<time>/<field>`, samples cell values onto a raster, writes PNG |
 | Components | `mag`, `x`, `y`, `z`, `scalar` | `postProcess -func 'mag(U)'` without needing the binary |
 | Time animation | `post.timeline(case, field)` | one frame per time folder that actually contains cell data |
-| Forces | `post.forces(case)` | `postProcessing/forces/<t>/forces.dat` (add the `forces` function object) |
+| Function objects | `post.functions(case)` | every object in `postProcessing/`: columns, row count, first/last values, preview, download |
+| Forces | `post.forces(case)` | `postProcessing/forces/<t>/forces.dat` or `forceCoeffs.dat` (add the `forces` preset) |
 | Monitored | `post.monitored(case)` | any `postProcessing/**/*.dat` — probes, `fieldMinMax`, `solverInfo` |
 | Dataset CSV | `post.build_dataset` | one row per time step (residuals, Courant, continuity, KE) for ML/Excel |
 | HTML report | `post.html_report` | self-contained: tables, embedded PNGs, run metadata, the tail of the log |
@@ -244,6 +260,8 @@ Two questions, two models:
 | `early_stop` | “This run has done 20 steps — how will it finish?” | `early_mean/min/max/slope` of the residuals | final residual / iterations |
 
 * Training data is `gui/workspace/runs/*` (your history), not a canned table.
+  Press **Create demo training set** to run five short DEMO cases with different
+  settings if you have not run anything yet.
 * Fewer than 3 runs → the page refuses and explains why.
 * Scores are cross-validated (`R²`, MAE, RMSE) and shown with a warning about
   small samples; the number of rows used is always printed.
@@ -314,6 +332,9 @@ GET  /api/case/{name}/boundary POST /api/case/{name}/boundary
 GET  /api/case/{name}/mesh     GET  /api/case/{name}/mesh/pipeline
 POST /api/case/{name}/mesh/{step}   POST /api/case/{name}/utility
 GET  /api/case/{name}/times    GET  /api/case/{name}/render
+GET  /api/presets              POST /api/case/{name}/function
+POST /api/case/{name}/boundary-preset
+POST /api/cases/recover
 
 POST /api/run/start            POST /api/run/{id}/stop      GET /api/run/{id}
 GET  /api/run/{id}/log         GET  /api/run/{id}/metrics   GET /api/runs
@@ -322,6 +343,7 @@ GET  /api/run/{id}/report      GET  /api/run/file            GET /api/file
 
 GET  /api/post/residuals       GET  /api/post/field          GET  /api/post/timeline
 GET  /api/post/forces          GET  /api/post/monitored      POST /api/post/dataset
+GET  /api/post/functions
 GET  /api/post/csv             POST /api/post/report
 
 GET  /api/ml/dataset           GET  /api/ml/models           POST /api/ml/train

@@ -196,6 +196,30 @@ def step_post(job):
         check(bool(rp), "HTML report generated", str(rp)[:160])
 
 
+def step_presets():
+    """Function-object and boundary presets — the newest wiring."""
+    pr = ok_data(get("/api/presets"))
+    check(bool(pr) and pr.get("functionObjects") and pr.get("boundaries"),
+          "presets offered (function objects + boundaries)")
+    b = ok_data(get(f"/api/case/{CASE}/boundary"))
+    patches = (b or {}).get("patches") or []
+    if patches:
+        r = ok_data(post(f"/api/case/{CASE}/boundary-preset",
+                         {"preset": "stationary wall", "patch": patches[-1]}))
+        check(bool(r) and r.get("applied"), "boundary preset applied",
+              str(r)[:140])
+    f = ok_data(post(f"/api/case/{CASE}/function", {"preset": "probes",
+                                                    "fields": ["U", "p"],
+                                                    "points": "(1 0.5 0.005)"}))
+    check(bool(f), "function object written to system/functions", str(f)[:140])
+    ctrl = ok_data(get(f"/api/case/{CASE}/file?path=system/controlDict"))
+    check("functions" in str((ctrl or {}).get("text", "")),
+          "controlDict now loads system/functions")
+    fo = ok_data(get(f"/api/post/functions?case={CASE}"))
+    check(bool(fo) and "objects" in (fo or {}), "postProcessing/ reader answers",
+          str(fo)[:120])
+
+
 def step_ml():
     d = ok_data(get("/api/ml/dataset"))
     runs = (d or {}).get("runs", []) if isinstance(d, dict) else []
@@ -360,6 +384,7 @@ def main() -> int:
         job = step_run()
         if job:
             step_post(job)
+        step_presets()
         step_ml()
         step_terminal()
         step_utility()

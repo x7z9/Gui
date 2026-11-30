@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-TIME_RX = re.compile(r"^\s*Time = ([-+\d.eE]+)")
+TIME_RX = re.compile(r"^\s*Time = ([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*$")
 RES_RX = re.compile(r"Solving for (\w+), Initial residual = ([-+\d.eE]+)")
 CO_RX = re.compile(r"Courant Number mean: ([-+\d.eE]+) max: ([-+\d.eE]+)")
 
@@ -39,7 +39,9 @@ def main() -> int:
                     if m:
                         if state["res"]:
                             bar = " ".join(f"{k}:{v:.1e}" for k, v in state["res"].items())
-                            print(f"t={state['time']:<10} Co={state['co']!s:<8} {bar}")
+                            t = f"{state['time']:g}" if state["time"] is not None else "-"
+                            co = f"{float(state['co']):.3g}" if state["co"] else "-"
+                            print(f"t={t:<10} Co={co:<8} {bar}", flush=True)
                         state = {"time": float(m.group(1)), "res": {}, "co": None}
                         continue
                     m = RES_RX.search(line)

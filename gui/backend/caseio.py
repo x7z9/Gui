@@ -428,6 +428,55 @@ def apply_numeric_override(case: Path, key: str, value: float) -> None:
     path.write_text(set_entry(text, key, f"{value:g}"))
 
 
+FUNCTIONS_INCLUDE = """functions
+{
+    #includeFunc residuals
+    #includeFunc fieldMinMax
+    #includeFunc yPlus
+    #includeFunc wallShearStress
+}"""
+
+
+def ensure_functions_include(case: Path) -> list[str]:
+    """Make the solver actually *use* ``system/functions``.
+
+    A function-object dictionary is only read when ``controlDict`` includes it.
+    Older tutorials either spell the objects inline in ``controlDict`` or rely on
+    the ``functions { }`` block that ``foamRun`` understands, so this adds a
+    ``functions { #include "functions" }`` entry (and keeps whatever was there).
+    Returns the list of changes, for the GUI to report.
+    """
+    changes: list[str] = []
+    ctrl_path = case / "system" / "controlDict"
+    funcs_path = case / "system" / "functions"
+    if not funcs_path.exists():
+        funcs_path.parent.mkdir(parents=True, exist_ok=True)
+        funcs_path.write_text(foam_file_header("dictionary", "system", "functions"))
+        changes.append("created system/functions")
+    text = ctrl_path.read_text(errors="replace")
+    plain = strip_comments(text)
+    if "#include" in plain and "functions" in plain:
+        return changes
+    m = re.search(r"^\s*functions\s*$", plain, re.M)
+    if m:
+        b0 = plain.find("{", m.end())
+        depth, i = 0, b0
+        while i < len(plain):
+            if plain[i] == "{":
+                depth += 1
+            elif plain[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        text = text[:b0 + 1] + '\n    #includeFunc residuals\n    #includeFunc fieldMinMax\n' + text[i:]
+    else:
+        text = text.rstrip() + '\n\nfunctions\n{\n    #include "functions"\n}\n\n'
+    ctrl_path.write_text(text)
+    changes.append('controlDict now loads system/functions')
+    return changes
+
+
 def set_function_object(case: Path, name: str, body: str) -> None:
     """Append/replace a function object definition in system/functions."""
     path = case / "system" / "functions"

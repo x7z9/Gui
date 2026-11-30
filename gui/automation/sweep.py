@@ -79,6 +79,9 @@ def main() -> int:
         print(json.dumps(results[-1]))
 
     out = Path(args.out) if args.out else C.DATASETS_DIR / f"sweep_{stamp}.csv"
+    if out.is_dir() or not out.suffix:
+        out = out / f"sweep_{stamp}.csv"      # a directory means "put the CSV here"
+    out.parent.mkdir(parents=True, exist_ok=True)
     if results:
         import csv
         fields = ["case", "exit", "runtime_s"] + keys + \

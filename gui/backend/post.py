@@ -199,17 +199,86 @@ def timeline(case: str, field: str = "U", component: str = "mag", every: int = 1
             "times": times, "frames": frames}
 
 
+FUNC_ALIASES = {
+    "forces": ["forces", "forceCoeffs"],
+    "probes": ["probes"],
+    "fieldMinMax": ["fieldMinMax"],
+    "residuals": ["residuals", "solverInfo"],
+    "yPlus": ["yPlus"],
+    "wallShearStress": ["wallShearStress"],
+}
+
+
+def functions(case: str) -> dict:
+    """Which function objects this case has written, and the numeric files they left.
+
+    Every ``postProcessing/<name>/<startTime>/*`` file is listed with its columns and
+    a short preview — that is what the Post-process page shows for probes, forces,
+    fieldMinMax, yPlus … whether they came from our presets or from a tutorial.
+    """
+    path = C.CASES_DIR / case
+    root = path / "postProcessing"
+    if not root.exists():
+        return {"case": case, "available": False, "objects": [],
+                "hint": "No postProcessing/ yet — add a function object on the "
+                        "Pre-process page (or run the case)."}
+    objects = []
+    for obj in sorted(p for p in root.iterdir() if p.is_dir()):
+        files = []
+        for f in sorted(obj.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(obj).as_posix()
+            try:
+                lines = [ln for ln in f.read_text(errors="replace").splitlines() if ln.strip()]
+            except OSError:
+                continue
+            head = lines[:3]
+            cols = [c for c in re.split(r"\s+|\t", head[0].lstrip("# ")) if c] if head else []
+            numeric = []
+            for ln in lines[:400]:
+                vals = [v for v in re.split(r"[\s\t]+", ln.strip()) if _is_float(v)]
+                if vals:
+                    numeric.append([float(v) for v in vals])
+            files.append({
+                "path": rel,
+                "bytes": f.stat().st_size,
+                "columns": cols,
+                "rows": len(numeric),
+                "first": numeric[0] if numeric else None,
+                "last": numeric[-1] if numeric else None,
+                "preview": "\n".join(lines[:6]),
+                "kind": "numeric" if numeric else "text",
+                "url": f"/api/file?path={f}",
+            })
+        # classify from the object name first (file names inside probes/ are just U, p)
+        kinds = sorted({FUNC_ALIASES_REV.get(obj.name, obj.name)}) \
+            if obj.name in FUNC_ALIASES_REV else ["custom"]
+        objects.append({"name": obj.name, "files": files, "kinds": kinds,
+                        "numeric": sum(1 for f in files if f["kind"] == "numeric")})
+    return {"case": case, "available": bool(objects), "objects": objects}
+
+
+FUNC_ALIASES_REV = {alias: key for key, aliases in FUNC_ALIASES.items() for alias in aliases}
+
+
 def forces(case: str) -> dict:
     """Read postProcessing/forces/*/forces.dat (OpenFOAM column layout)."""
     path = C.CASES_DIR / case
     files = sorted(path.glob("postProcessing/forces/*/forces.dat"))
+    for pat in ("postProcessing/forceCoeffs/*/forceCoeffs.dat",
+                "postProcessing/*/forces.dat", "postProcessing/*/forceCoeffs.dat"):
+        files += sorted(path.glob(pat))
+    files = sorted(set(files))
     if not files:
         return {"case": case, "available": False, "series": {}}
     rows = []
     for line in files[-1].read_text(errors="replace").splitlines():
-        s = re.sub(r"[()]", " ", line)
-        s = s.replace("#", " ")
-        vals = [v for v in s.split() if _is_float(v)]
+        if line.lstrip().startswith("#") and _is_float(line.split()[0].lstrip("#")):
+            pass                      # header comment: skip, but a commented row is used
+        text = re.sub(r"[()]", " ", line)
+        text = text.replace("#", " ")
+        vals = [v for v in text.split() if _is_float(v)]
         if len(vals) >= 4:
             rows.append([float(v) for v in vals])
     if not rows:
