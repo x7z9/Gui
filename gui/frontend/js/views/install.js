@@ -91,6 +91,8 @@ export async function renderInstall() {
         </div>
         <div class="btn-row" style="margin-bottom:12px">
           <button class="btn primary" id="btn-build">${installed ? 'Rebuild OpenFOAM-14' : 'Build OpenFOAM-14'}</button>
+          <label class="switch" title="Print a realistic, slowed-down transcription of Allwmake when the compiler is missing">
+            <input type="checkbox" id="demobuild"> demo build (nothing compiled)</label>
           <button class="btn" id="btn-symlink">Create symlinks</button>
           <button class="btn ghost" id="btn-copyall">Copy all commands</button>
         </div>
@@ -156,9 +158,10 @@ export async function renderInstall() {
   async function startBuild() {
     const cores = Number(view.querySelector('#cores').value) || 2;
     const clean = view.querySelector('#clean').checked;
+    const demoBuild = view.querySelector('#demobuild')?.checked;
     log.innerHTML = '';
     try {
-      const job = await api.post('/api/system/build', { cores, clean });
+      const job = await api.post('/api/system/build', { cores, clean, demo: demoBuild ? true : undefined });
       setDock(true);
       append(`$ ${job.cmd}`);
       append(`→ job ${job.id} started (${job.title})`);

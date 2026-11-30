@@ -173,15 +173,30 @@ async def make_symlinks():
 
 @app.post("/api/system/build")
 async def build(payload: dict | None = None):
+    """Compile the vendored tree — or, when asked for ``demo``, rehearse the flow.
+
+    ``demo: true`` runs a *simulated* Allwmake whose every line starts with DEMO, so
+    the streaming log / progress bar can be tried on a machine that cannot build.
+    A real build is refused up front when the compiler toolchain is absent, with the
+    exact packages to install instead of 30 seconds of failing cmake output.
+    """
     payload = payload or {}
+    probe = openfoam.probe()
     demo = payload.get("demo")
     if demo is None:
-        demo = not openfoam.probe().get("installed", False)
+        demo = not probe.get("can_build", probe.get("installed", False))
     if demo:
         cmd, cwd, env = (C.bash(
                            f'python3 "{C.DEMO_DIR / "build_sim.py"}" -j {os.cpu_count() or 2} 2>&1'),
                          str(C.OF_SOURCE), openfoam.runtime_env())
     else:
+        missing = [t for t, okk in (probe.get("build_tools") or {}).items() if not okk]
+        if missing:
+            plan = openfoam.install_plan()
+            hint = "\n".join(plan["steps"][0]["commands"])
+            return err("Cannot build yet — missing build tools: " + ", ".join(missing) +
+                       ". Install them first:\n\n" + hint +
+                       "\n\nOr tick “demo build” to rehearse the flow without compiling.")
         cmd, cwd, env = openfoam.build_command(cores=payload.get("cores"),
                                                clean=payload.get("clean", False))
     job = get_runner().start(kind="build", title="Build OpenFOAM-14" + (" (DEMO)" if demo else ""),

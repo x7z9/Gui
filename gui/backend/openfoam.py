@@ -96,7 +96,8 @@ def probe(refresh: bool = False) -> dict:
     checks = {}
     for name in ("foamRun", "blockMesh", "snappyHexMesh", "checkMesh",
                  "decomposePar", "reconstructPar", "postProcess", "foamToVTK",
-                 "foamDictionary", "foamLog", "paraFoam"):
+                 "foamDictionary", "foamLog", "paraFoam", "surfaceCheck",
+                 "extrudeMesh", "createPatch", "createBaffles", "renumberMesh"):
         p = appbin / name
         checks[name] = {"path": str(p) if p.exists() else None, "ok": p.exists()}
 
@@ -139,7 +140,15 @@ def probe(refresh: bool = False) -> dict:
         },
         "python": {"executable": shutil.which("python3"), "version": platform.python_version()},
         "cores": os.cpu_count() or 2,
+        # what a real Allwmake needs; the Install page turns each False into a command
+        # ``wmake`` is part of the vendored tree (OpenFOAM-14/wmake), so it is not
+        # expected on PATH before the build — only the system toolchain is listed.
+        "build_tools": {tool: bool(shutil.which(tool)) for tool in
+                        ("g++", "gcc", "make", "cmake", "flex", "bison", "mpicxx", "git")},
     }
+    missing = [t for t, ok in result["build_tools"].items() if not ok]
+    result["can_build"] = not missing
+    result["build_missing"] = missing
     C.OF_PROBE_FILE.write_text(json.dumps(result, indent=2))
     return result
 

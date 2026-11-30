@@ -105,6 +105,22 @@ def step_system():
               "system status reports the machine", str(list(d))[:120])
     plan = ok_data(get("/api/system/plan"))
     check(bool(plan), "install plan available", str(plan)[:120])
+    steps = (plan or {}).get("steps") or []
+    check(bool(steps) and all(s.get("commands") for s in steps),
+          f"install plan has {len(steps)} runnable steps")
+    of = (d or {}).get("openfoam") or {}
+    check("can_build" in of, "probe reports whether the toolchain can build")
+    # a real build must either start or explain exactly what to install
+    r = req("POST", "/api/system/build", {"demo": False})
+    body = r[1]
+    if body.get("ok"):
+        job = body["data"]
+        check(True, f"build job started ({job['title']})")
+        post(f"/api/run/{job['id']}/stop")
+    else:
+        msg = str(body.get("error", ""))
+        check("missing build tools" in msg and "apt-get" in msg,
+              "real build refused with the exact install command", msg[:160])
 
 
 def step_case():

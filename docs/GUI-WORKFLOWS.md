@@ -54,6 +54,7 @@ the vendored tree.
 | Install build dependencies | `sudo apt-get install -y build-essential cmake flex bison zlib1g-dev libboost-system-dev libboost-thread-dev libcgal-dev libfftw3-dev libgmp-dev libmpfr-dev libopenmpi-dev openmpi-bin libscotch-dev libptscotch-dev libmetis-dev libparmetis-dev` |
 | Install pre/post tools | `sudo apt-get install -y paraview python3 python3-pip python3-numpy python3-matplotlib gnuplot gmsh` |
 | Build OpenFOAM-14 | `source OpenFOAM-14/etc/bashrc` then `./Allwmake -j N` in `OpenFOAM-14/` |
+| Build (demo) | a DEMO-labelled transcription of `Allwmake`, for machines without a compiler — it starts nothing and says so in every line |
 | Create Python venv | `python3 -m venv gui/workspace/.venv && .venv/bin/pip install -r gui/requirements.txt` |
 | Re-probe | re-reads `etc/bashrc` and checks `$FOAM_APPBIN` |
 
@@ -62,8 +63,10 @@ the vendored tree.
 `FOAM_APPBIN`, `WM_OPTIONS`), `thirdparty/ThirdParty-14/Allwmake`.
 
 **Notes.** The build takes 30–60 min on 2 cores and ~4 GB of RAM per compile job;
-the GUI shows the live log and the exit code. Until it finishes, every solve page
-offers the built-in demo solver and says so in the log banner.
+the GUI shows the live log and the exit code. The probe checks the toolchain first
+(`g++`, `cmake`, `flex`, `bison`, `mpicxx`), and a real build is refused with the
+exact `apt-get` line instead of failing 40 seconds into `cmake`. Until a build
+exists, every solve page offers the built-in demo solver and says so in its banner.
 
 ---
 

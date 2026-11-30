@@ -98,13 +98,13 @@ Three checks, all runnable in a headless sandbox:
 ```bash
 python3 gui/check_frontend.py         # syntax, import/export and DOM-id consistency
 node    gui/smoke_frontend.mjs        # renders all nine pages in jsdom
-python3 gui/selftest.py               # 41 API checks: case → mesh → run → post → ML → terminal
+python3 gui/selftest.py               # 44 API checks: case → mesh → run → post → ML → terminal
 node    gui/smoke_ui.mjs              # clicks the real buttons and verifies the effect
 ```
 
-`python3 gui/selftest.py` covers 41 checks; `node gui/smoke_ui.mjs` presses 25
+`python3 gui/selftest.py` covers 44 checks; `node gui/smoke_ui.mjs` presses 25
 buttons/pages worth of real UI. `gui/selftest.py` also has an `--engine openfoam`
-mode (51 checks) that asserts the *real*
+mode (54 checks) that asserts the *real*
 solver path (foamRun, `decomposePar` + `mpirun`, log parsing, `reconstructPar`,
 `foamToVTK`). Because the build sandbox cannot compile OpenFOAM, that mode is
 exercised against a stand-in prefix created by `gui/dev/fake_openfoam.py` —
