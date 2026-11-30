@@ -24,7 +24,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import caseio, cases, config as C, dumps, ml, openfoam, post, security, simulate, tools
+from . import caseio, cases, config as C, dumps, geometry, meshing, ml, openfoam, post, security, simulate, tools
 from .bus import Bus
 
 # --------------------------------------------------------------------------
@@ -516,6 +516,174 @@ async def mesh_run(name: str, step: str, payload: dict | None = None):
     try:
         return ok(simulate.utility(name, get_runner(), app_, list(args)))
     except Exception as exc:
+        return err(str(exc))
+
+
+# --------------------------------------------------------------------------
+# geometry / meshing (the visual snappyHexMesh workflow)
+# --------------------------------------------------------------------------
+RENDERS = C.WORKSPACE / "renders"
+
+
+@app.get("/api/geometry/templates")
+async def geometry_templates():
+    return ok(meshing.templates())
+
+
+@app.get("/api/case/{name}/geometry")
+async def geometry_get(name: str):
+    try:
+        dom = meshing.load(name)
+        return ok({"domain": dom.to_json(), "problems": dom.validate(),
+                   "primitives": geometry.PRIMITIVES,
+                   "shapes": list(geometry.SHAPES),
+                   "hasDescription": (meshing.case_dir(name) / meshing.DESC_NAME).exists()})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry")
+async def geometry_put(name: str, payload: dict):
+    """Save a domain description (optionally without touching the case files)."""
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or payload)
+        problems = dom.validate()
+        if payload.get("write", True):
+            meshing.write_case(name, dom,
+                               level=int(payload.get("level", 2)),
+                               layers=int(payload.get("layers", 3)),
+                               budget=payload.get("budget"))
+        else:
+            meshing.save(name, dom)
+        return ok({"domain": dom.to_json(), "problems": problems})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/preview")
+async def geometry_preview(name: str, payload: dict | None = None):
+    """Render the domain (surface / cut-away / voxels) — cached by content."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        mode = payload.get("mode", "surface")
+        az = float(payload.get("azimuth", -55))
+        el = float(payload.get("elevation", 22))
+        import hashlib
+        key = hashlib.sha1(json.dumps([dom.to_json(), mode, az, el],
+                                      sort_keys=True).encode()).hexdigest()[:16]
+        out = RENDERS / f"geom_{name}_{mode}_{key}.png"
+        if not out.exists():
+            geometry.render_preview(dom, out, mode=mode, azimuth=az, elevation=el,
+                                    selected=payload.get("selected"))
+        return ok({"url": f"/api/file?path={out}", "file": str(out),
+                   "problems": dom.validate()})
+    except (FileNotFoundError, geometry.GeometryError, ValueError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/suggest")
+async def geometry_suggest(name: str, payload: dict | None = None):
+    """Auto-suggestion: cell size, level, divisions, layers, y⁺ — with reasons."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        sug = geometry.auto_suggest(
+            dom,
+            level=payload.get("level"),
+            max_cells=(int(payload["budget"]) if payload.get("budget") else None),
+            flow_speed=float(payload.get("speed", 1.0)),
+            kinematic_viscosity=float(payload.get("nu", 1e-5)),
+            target_yplus=float(payload.get("yplus", 1.0)),
+            snappy=bool(payload.get("snappy", True)))
+        return ok(sug)
+    except (geometry.GeometryError, ValueError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/stl")
+async def geometry_stl(name: str, payload: dict | None = None):
+    """Write constant/triSurface/*.stl for the domain and report what is in them."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        d = meshing.case_dir(name) / "constant" / "triSurface"
+        out = []
+        for s in dom.obstacle_shapes():
+            single = geometry.Domain(backdrop=dom.backdrop, shapes=[s], name=dom.name)
+            f = d / f"{meshing._safe(s.name)}.stl"
+            geometry.Domain.to_stl(single, f)
+            out.append({"name": s.name, "file": str(f),
+                        "url": f"/api/file?path={f}", **geometry.stl_stats(geometry.read_stl(f))})
+        return ok({"surfaces": out})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.get("/api/case/{name}/geometry/quality")
+async def geometry_quality(name: str):
+    """checkMesh-style numbers, computed from the polyMesh that is on disk."""
+    try:
+        return ok(meshing.mesh_quality(name))
+    except Exception as exc:                       # no mesh yet is a normal answer
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/write")
+async def geometry_write(name: str, payload: dict | None = None):
+    """Write blockMeshDict + snappyHexMeshDict + STL from the current domain."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        info = meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                                  layers=int(payload.get("layers", 3)),
+                                  budget=payload.get("budget"),
+                                  snappy=bool(payload.get("snappy", True)))
+        return ok({**info, "plan": info["plan"]})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/mesh")
+async def geometry_mesh(name: str, payload: dict | None = None):
+    """blockMesh — the real binary when OpenFOAM exists, the demo mesher otherwise."""
+    payload = payload or {}
+    proj = openfoam.probe()
+    runner = get_runner()
+    try:
+        if proj.get("installed"):
+            if payload.get("domain"):
+                meshing.write_case(name, geometry.Domain.from_json(payload["domain"]),
+                                   level=int(payload.get("level", 2)))
+            job = simulate.utility(name, runner, "blockMesh", [])
+            job.meta["engine"] = "openfoam"
+            return ok(job.summary())
+        t0 = time.time()
+        out = meshing.demo_blockmesh(name)
+        return ok({"demo": True, "seconds": round(time.time() - t0, 2), **out,
+                   "note": "OpenFOAM is not installed, so this polyMesh was built by the "
+                           "built-in mesher from your system/blockMeshDict. It is a real "
+                           "polyMesh: field maps, checkMesh-style metrics and the demo "
+                           "solver all read it. snappyHexMesh needs the real binary."})
+    except (FileNotFoundError, geometry.GeometryError, ValueError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/snappy")
+async def geometry_snappy(name: str, payload: dict | None = None):
+    """snappyHexMesh — real when installed; otherwise a dry run with real estimates."""
+    payload = payload or {}
+    proj = openfoam.probe()
+    runner = get_runner()
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        if proj.get("installed"):
+            meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                               layers=int(payload.get("layers", 3)))
+            args = ["-overwrite"] if payload.get("overwrite", True) else []
+            return ok(simulate.utility(name, runner, "snappyHexMesh", args).summary())
+        return ok(meshing.demo_snappy(name, dom, int(payload.get("level", 2))))
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
         return err(str(exc))
 
 

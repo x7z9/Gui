@@ -63,7 +63,10 @@ MAX_CACHE = 12
 # --------------------------------------------------------------------------
 # mesh
 # --------------------------------------------------------------------------
-_LIST_START = re.compile(r"^\s*(\d+)\s*\n?\s*\(", re.M)
+# The list header is "<count>\n(" — and the banner comment has already been
+# stripped, so the first match is the real header.  Both an inline "N (" and the
+# usual two-line form must work.
+_LIST_START = re.compile(r"(?:^|\n)\s*(\d+)\s*\(\s*", re.M)
 
 
 def _split_numbers(body: str) -> str:
@@ -144,7 +147,11 @@ def load_mesh(case: Path) -> dict:
     cross = np.cross(P, Pn)
     A = 0.5 * cross.sum(axis=1)
 
-    n_cells = int(max(owner.max(), neighbour.max() if neighbour.size else 0)) + 1
+    # Cell count comes from the owner list: OpenFOAM writes every face's owner,
+    # while `neighbour` only covers internal faces.  Taking the max of both (as an
+    # earlier version did) is harmless for blockMesh output where the last cell
+    # owns a boundary face, but silently wrong for any other mesher.
+    n_cells = int(owner.max()) + 1 if owner.size else 0
     vol = np.zeros(n_cells)
     csum = np.zeros((n_cells, 3))
     # fan triangulation for volume/centroid (relative to origin)

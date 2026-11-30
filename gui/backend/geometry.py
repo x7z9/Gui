@@ -426,8 +426,8 @@ def voxelise(domain: Domain, max_cells: int = VOXEL_BUDGET) -> dict:
             obstacle |= inside
     cell = float(np.prod(ext / np.array(dims)))
     fluid_cells = int(fluid.sum())
-    return {"dims": dims, "fluid": fluid, "obstacle": obstacle,
-            "lo": lo, "ext": ext, "voxelVolume": cell,
+    return {"dims": [int(d) for d in dims], "fluid": fluid, "obstacle": obstacle,
+            "lo": lo, "ext": ext, "voxelVolume": float(cell),
             "fluidVolume": round(fluid_cells * cell, 8),
             "solidVolume": round(int(obstacle.sum()) * cell, 8),
             "fluidVoxels": fluid_cells, "solidVoxels": int(obstacle.sum())}
@@ -447,7 +447,19 @@ def refinement_boxes(domain: Domain, level: int) -> list[dict]:
     return out
 
 
-def mesh_plan(domain: Domain, *, level: int = 2, budget: int = 600_000,
+def default_budget(domain: Domain) -> int:
+    """How many cells this machine should be asked for, by dimensionality.
+
+    A 2-D case (one cell thick) is nearly free, so allow 2 M cells; a 3-D case on
+    an 8 GB laptop should stay near 600 k.  The user can override it in the UI.
+    """
+    lo, hi = domain.backdrop
+    ext = sorted((hi[i] - lo[i] for i in range(3)))
+    flat = ext[0] <= 0.02 * max(ext[1], ext[2])
+    return 2_000_000 if flat else 600_000
+
+
+def mesh_plan(domain: Domain, *, level: int = 2, budget: int | None = None,
               snappy: bool = True) -> dict:
     """ONE model of the mesh, used by every page that talks about cell counts.
 
@@ -457,6 +469,8 @@ def mesh_plan(domain: Domain, *, level: int = 2, budget: int = 600_000,
     disagree about how many cells a case has.
     """
     _need_numpy()
+    if budget is None:
+        budget = default_budget(domain)
     vox = voxelise(domain)
     lo, hi = domain.backdrop
     ext = np.array(hi, float) - np.array(lo, float)
@@ -489,20 +503,24 @@ def mesh_plan(domain: Domain, *, level: int = 2, budget: int = 600_000,
         ref_frac = min(1.0, sum(max(0.0, float(np.prod(np.array(b["max"]) - np.array(b["min"]))))
                                for b in boxes) / max(total, 1e-12))
         base, refined = counts(cell)
-    while refined > budget:                     # then coarsen the backdrop
-        cell *= 1.25
-        base, refined = counts(cell)
+    # Deliberately do NOT coarsen past the resolution rule: a mesh too coarse for
+    # the geometry is not "within budget", it is wrong.  Report the overrun and let
+    # the caller raise the budget (or the user lower the level).
+    over_budget = refined > budget
     div = [max(1, int(round(e / cell))) for e in ext]
-    return {"cellSize": round(cell, 8), "divisions": div, "baseCells": base,
-            "estimatedCells": refined, "level": level, "boxCount": len(boxes),
-            "refinedFraction": round(ref_frac, 4), "smallestFeature": round(smallest, 8),
-            "budget": budget, "voxelDims": vox["dims"],
-            "fluidVolume": vox["fluidVolume"], "solidVolume": vox["solidVolume"],
-            "snappy": bool(snappy)}
+    return {"cellSize": round(float(cell), 8), "divisions": [int(v) for v in div],
+            "baseCells": int(base), "estimatedCells": int(refined),
+            "level": int(level), "boxCount": len(boxes),
+            "refinedFraction": round(float(ref_frac), 4),
+            "smallestFeature": round(float(smallest), 8), "budget": int(budget),
+            "voxelDims": [int(v) for v in vox["dims"]],
+            "fluidVolume": float(vox["fluidVolume"]),
+            "solidVolume": float(vox["solidVolume"]), "snappy": bool(snappy),
+            "overBudget": bool(over_budget)}
 
 
 def auto_suggest(domain: Domain, *, level: int | None = None,
-                 max_cells: int = 600_000, flow_speed: float = 1.0,
+                 max_cells: int | None = None, flow_speed: float = 1.0,
                  kinematic_viscosity: float = 1e-5, target_yplus: float = 1.0,
                  snappy: bool = True) -> dict:
     """Recommend mesh settings for this geometry, and explain every number.
@@ -518,6 +536,8 @@ def auto_suggest(domain: Domain, *, level: int | None = None,
       in the right ballpark for the chosen wall treatment.
     """
     _need_numpy()
+    if max_cells is None:
+        max_cells = default_budget(domain)
     plan = mesh_plan(domain, level=(2 if level is None else int(level)),
                      budget=max_cells, snappy=snappy)
     cell = plan["cellSize"]
@@ -553,14 +573,20 @@ def auto_suggest(domain: Domain, *, level: int | None = None,
          "why": "5 layers suits a wall function; 3 is enough for y⁺ ≈ 1 with a "
                 "low-Re model"},
     ]
-    return {"level": plan["level"], "backdropCellSize": round(cell, 6),
-            "divisions": ext, "estimatedCells": n_cells, "budget": max_cells,
-            "yPlus": target_yplus, "firstLayer": round(y1, 8),
-            "reynolds": round(Re, 1), "voxelDims": plan["voxelDims"],
+    return {"level": plan["level"], "backdropCellSize": round(float(cell), 6),
+            "divisions": [int(v) for v in ext], "estimatedCells": int(n_cells),
+            "budget": int(max_cells),
+            "yPlus": float(target_yplus), "firstLayer": round(float(y1), 8),
+            "reynolds": round(float(Re), 1), "voxelDims": plan["voxelDims"],
             "fluidVolume": plan["fluidVolume"], "solidVolume": plan["solidVolume"],
-            "smallestFeature": round(smallest, 6), "plan": plan,
+            "smallestFeature": round(float(smallest), 6), "plan": plan,
             "recommendations": recommendations,
-            "warnings": _mesh_warnings(domain, cell, smallest, n_cells, max_cells)}
+            "warnings": _mesh_warnings(domain, cell, smallest, n_cells, max_cells)
+    + ([f"the estimate ({n_cells:,} cells) is above the {max_cells:,} budget: "
+        f"lower the refinement level to {max(0, plan['level'] - 1)}, enlarge the "
+        f"backdrop, or raise the budget if you have the RAM"]
+       if plan.get("overBudget") else []),
+    "overBudget": plan.get("overBudget", False)}
 
 
 def _smallest_feature(domain: Domain, vox_size: float) -> float:
@@ -630,7 +656,7 @@ def estimate_snappy(domain: Domain, level: int = 2,
     cells = int(plan["estimatedCells"] * fluid_frac)
     seconds = cells / 120_000.0            # snappy: roughly 120k cells/s on one core
     return {"level": plan["level"], "cellSize": plan["cellSize"],
-            "divisions": plan["divisions"], "estimatedCells": cells,
+            "divisions": plan["divisions"], "estimatedCells": int(cells),
             "fluidFraction": round(float(fluid_frac), 4),
             "seconds": round(seconds, 1),
             "overBudget": cells > cells_budget,
@@ -856,3 +882,150 @@ meshQualityControls
     errorReduction    0.75;
 }}
 """
+
+
+# ---------------------------------------------------------------------------
+# 3-D preview (no OpenGL, no VTK: a small painter's-algorithm rasteriser)
+# ---------------------------------------------------------------------------
+def render_preview(domain: Domain, path: Path, *, width: int = 900, height: int = 620,
+                   azimuth: float = -55.0, elevation: float = 22.0,
+                   mode: str = "surface", grid: int = 96,
+                   selected: str | None = None) -> dict:
+    """Draw the domain: obstacle surfaces, optionally the fluid voxels.
+
+    ``mode="surface"``  — shaded STL-style triangles of every obstacle
+    ``mode="solid"``    — the same, cut away at a slice so the inside is visible
+    ``mode="voxels"``   — the fluid voxel model (what snappy will see)
+
+    Deliberately implemented here rather than through matplotlib's 3-D backend:
+    it must work with numpy alone and stay under a second on a laptop.
+    """
+    _need_numpy()
+    from PIL import Image, ImageDraw
+
+    lo = np.array(domain.backdrop[0], float)
+    hi = np.array(domain.backdrop[1], float)
+    centre = (lo + hi) / 2
+    span = float(np.linalg.norm(hi - lo)) or 1.0
+
+    az, el = math.radians(azimuth), math.radians(elevation)
+    fwd = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+    right = np.cross(fwd, [0, 0, 1.0])
+    if np.linalg.norm(right) < 1e-6:
+        right = np.array([1.0, 0, 0])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, fwd)
+    corners = np.array([[lo[0], lo[1], lo[2]], [hi[0], lo[1], lo[2]],
+                        [hi[0], hi[1], lo[2]], [lo[0], hi[1], lo[2]],
+                        [lo[0], lo[1], hi[2]], [hi[0], lo[1], hi[2]],
+                        [hi[0], hi[1], hi[2]], [lo[0], hi[1], hi[2]]])
+
+    def _cam(dist: float) -> "np.ndarray":
+        return centre - fwd * dist
+
+    def projector(dist: float):
+        cam = _cam(dist)
+        f = 0.9 * min(width, height) / (2 * math.tan(math.radians(26)))
+
+        def project(P: "np.ndarray") -> "np.ndarray":
+            d = P - cam
+            z = np.maximum(d @ fwd, 1e-6)
+            return np.stack([width / 2 + f * (d @ right) / z,
+                             height / 2 - f * (d @ up) / z], -1)
+
+        def depth(P: "np.ndarray") -> "np.ndarray":
+            return (P - _cam(dist)) @ fwd
+        return project, depth
+
+    # fit the scene: start close and pull the camera back until the bounding box
+    # sits inside the frame with a margin (never the other way round: a lake of
+    # empty canvas around three small shapes is useless)
+    dist = 0.9 * span
+    for _ in range(40):
+        project, depth = projector(dist)
+        pc = project(corners)
+        w = float(pc[:, 0].max() - pc[:, 0].min())
+        h = float(pc[:, 1].max() - pc[:, 1].min())
+        if w <= width * 0.86 and h <= height * 0.80:
+            break
+        dist *= 1.05
+
+    img = Image.new("RGB", (width, height), (247, 249, 252))
+    drw = ImageDraw.Draw(img)
+
+    def depth(P: "np.ndarray") -> "np.ndarray":
+        return (P - _cam(dist)) @ fwd
+
+    # backdrop wire box, so the scene has a sense of scale
+    pc = project(corners)
+    for a, b in [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
+                 (0, 4), (1, 5), (2, 6), (3, 7)]:
+        drw.line([tuple(pc[a]), tuple(pc[b])], fill=(205, 214, 226), width=2)
+
+    tris_all, cols = [], []
+    if mode in ("surface", "solid"):
+        palette = [(31, 119, 180), (255, 127, 14), (44, 160, 44), (214, 39, 40),
+                   (148, 103, 189), (140, 86, 75), (23, 190, 207), (188, 189, 34)]
+        for i, s in enumerate(domain.obstacle_shapes()):
+            t = s.triangles(quality=20)
+            if mode == "solid":
+                # keep only the triangles on the near half: a cut-away view
+                keep = (t.mean(axis=1) - centre) @ fwd > 0
+                t = t[keep]
+            tris_all.append(t)
+            base = np.array(palette[i % len(palette)], float)
+            solid = s.op == "subtract" or (selected and s.name == selected)
+            cols.append((base, solid))
+    elif mode == "voxels":
+        vox = voxelise(domain, max_cells=min(VOXEL_BUDGET, grid ** 3))
+        dims = vox["dims"]
+        fluid = vox["fluid"]
+        zc = dims[2] // 2                       # one z-layer keeps the picture readable
+        xs = vox["lo"][0] + (np.arange(dims[0]) + 0.5) * vox["ext"][0] / dims[0]
+        ys = vox["lo"][1] + (np.arange(dims[1]) + 0.5) * vox["ext"][1] / dims[1]
+        z = vox["lo"][2] + (zc + 0.5) * vox["ext"][2] / dims[2]
+        ok = fluid[:, :, zc]
+        sx = max(1, int(math.ceil(dims[0] / 60)))
+        sy = max(1, int(math.ceil(dims[1] / 60)))
+        quads = []
+        for i in range(0, dims[0], sx):
+            for j in range(0, dims[1], sy):
+                if not ok[i, j]:
+                    continue
+                x0, x1 = xs[i] - vox["ext"][0] / dims[0] / 2, xs[i] + vox["ext"][0] / dims[0] / 2
+                y0, y1 = ys[j] - vox["ext"][1] / dims[1] / 2, ys[j] + vox["ext"][1] / dims[1] / 2
+                quads.append([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]])
+        tris_all.append(np.array([[q[0], q[1], q[2]] for q in quads]
+                                 + [[q[0], q[2], q[3]] for q in quads], float))
+        cols.append((np.array([90, 160, 220], float), False))
+
+    if tris_all:
+        tris = np.concatenate(tris_all, 0)
+        P = project(tris.reshape(-1, 3)).reshape(-1, 3, 2)
+        n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+        ln = np.linalg.norm(n, axis=1)
+        ln[ln == 0] = 1
+        n = n / ln[:, None]
+        light = np.array([0.4, -0.6, 0.7]); light /= np.linalg.norm(light)
+        shade = np.clip(np.abs(n @ light), 0.25, 1.0)
+        order = np.argsort(-depth(tris.mean(axis=1)))
+        owner = np.zeros(len(tris), int) if len(cols) > 1 else np.zeros(len(tris), int)
+        if len(cols) > 1:
+            k = 0
+            for idx, t in enumerate(tris_all):
+                owner[k:k + len(t)] = idx
+                k += len(t)
+        for i in order:
+            base, is_cut = cols[owner[i]]
+            col = tuple(int(min(255, c * shade[i])) for c in base)
+            drw.polygon([tuple(P[i, 0]), tuple(P[i, 1]), tuple(P[i, 2])],
+                        fill=col, outline=None)
+
+    label = f"{domain.name} · {mode} · az {azimuth:g}° el {elevation:g}°"
+    drw.rectangle([0, height - 26, width, height], fill=(235, 240, 246))
+    drw.text((10, height - 20), label, fill=(60, 74, 92))
+    drw.text((10, 8), "FoamFlow Studio · geometry preview", fill=(60, 74, 92))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path)
+    return {"file": str(path), "mode": mode, "width": width, "height": height,
+            "triangles": int(sum(len(t) for t in tris_all))}
