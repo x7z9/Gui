@@ -44,6 +44,19 @@ for var in re.findall(r'\$env:(FOAM[A-Z_]+)', rel):
     if var not in read:
         errors.append(f"release.yml sets {var}, config.py never reads it")
 
+# Power-Shell: no relative -out after Push-Location (that is how the MSI ended up
+# in the source folder, with light.exe exiting 0 and no file in dist/windows)
+after_push = ps1.split("Push-Location")[-1]
+for m in re.finditer(r"-out\s+(\S+)", after_push):
+    target = m.group(1).strip('`"').rstrip(",")
+    ok = (target.startswith("$")
+          or target.startswith("(Join-Path $")          # already absolute
+          or target.startswith("[System.IO.Path]::"))   # made absolute explicitly
+    if not ok:
+        errors.append(f"build-windows.ps1: relative -out {target!r} after Push-Location")
+if "$msiFull" not in after_push:
+    errors.append("build-windows.ps1: light.exe must write to an absolute $msiFull path")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:

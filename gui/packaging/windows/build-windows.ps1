@@ -23,12 +23,14 @@ if (-not $SkipPyInstaller) {
   py -m PyInstaller "$PSScriptRoot/foamflow-win.spec" --noconfirm --distpath "$repo/dist" --workpath "$repo/build/pyinstaller"
 }
 $app = Join-Path $repo "dist/FoamFlow Studio"
-if (-not (Test-Path $app)) { throw "PyInstaller did not produce dist/FoamFlow Studio" }
+if (-not (Test-Path (Join-Path $app "FoamFlow Studio.exe"))) {
+  throw "PyInstaller did not produce dist/FoamFlow Studio/FoamFlow Studio.exe"
+}
 
 # the launcher script a user can double-click, next to the exe
 Copy-Item "$PSScriptRoot/foamflow.bat" (Join-Path $app "FoamFlow Studio.bat")
 
-$zip = Join-Path $out "foamflow-studio-$version-win64.zip"
+$zip = [System.IO.Path]::GetFullPath((Join-Path $out "foamflow-studio-$version-win64.zip"))
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "$app/*" -DestinationPath $zip
 Write-Host "zip  -> $zip"
@@ -38,25 +40,33 @@ if (-not $wix) {
   $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
   if ($candle) { $wix = Split-Path $candle.Source }
 }
+if (-not $wix -and (Test-Path "$env:WIX\bin\candle.exe")) { $wix = "$env:WIX\bin" }
+if (-not $wix -and (Test-Path "build/wix-bin")) { $wix = (Resolve-Path "build/wix-bin").Path }
 if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
   $msi = Join-Path $out "FoamFlow-Studio-$version-x64.msi"
+  # absolute, because light.exe runs from $PSScriptRoot below
+  $msiFull = [System.IO.Path]::GetFullPath($msi)
   $work = Join-Path $repo "build/wix"
+  $harvest = Join-Path $work "harvest.wxs"
+  $appObj = Join-Path $work "app.wixobj"
+  $harvestObj = Join-Path $work "harvest.wixobj"
   New-Item -ItemType Directory -Force -Path $work | Out-Null
   # heat harvests the whole folder build: every DLL and data file becomes a
   # component, so the MSI installs exactly what the zip contains.
   & (Join-Path $wix "heat.exe") dir $app -cg AppFiles -dr APPLICATIONFOLDER -gg -srd `
-      -var var.AppDir -out (Join-Path $work "harvest.wxs") -sfrag -sreg
+      -var var.AppDir -out $harvest -sfrag -sreg
   if ($LASTEXITCODE -ne 0) { throw "heat.exe failed" }
   Push-Location $PSScriptRoot
   try {
     & (Join-Path $wix "candle.exe") -nologo -dVersion="$version" -dAppDir="$app" `
-        -out (Join-Path $work "app.wixobj") "$PSScriptRoot/foamflow.wxs"
+        -out $appObj "$PSScriptRoot/foamflow.wxs"
     & (Join-Path $wix "candle.exe") -nologo -dVersion="$version" -dAppDir="$app" `
-        -out (Join-Path $work "harvest.wixobj") (Join-Path $work "harvest.wxs")
+        -out $harvestObj $harvest
     & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension -sice:ICE61 `
-        -out $msi (Join-Path $work "app.wixobj") (Join-Path $work "harvest.wixobj")
+        -out $msiFull $appObj $harvestObj
     if ($LASTEXITCODE -ne 0) { throw "light.exe failed" }
-    Write-Host "msi  -> $msi"
+    if (-not (Test-Path $msiFull)) { throw "light.exe reported success but $msiFull is missing" }
+    Write-Host "msi  -> $msiFull"
   } finally { Pop-Location }
 } else {
   Write-Warning "WiX not found: skipping the MSI (install the WiX toolset, or set WIXBIN). The zip and the folder build are complete."

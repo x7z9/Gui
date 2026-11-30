@@ -43,6 +43,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `gui/tests/windows_import_audit.py` now imports the whole backend with every
   POSIX-only module blocked and greps the code (comments and docstrings excluded)
   for unguarded POSIX calls, so this class of failure is caught on Linux in CI.
+- **The MSI was built into the source folder.** `light.exe` ran after
+  `Push-Location $PSScriptRoot` but was given a repo-relative `-out`, so the MSI
+  landed in `gui/packaging/windows/` while `dist/windows/` stayed empty and the
+  checksum step found nothing — the job failed after WiX had exited 0. Every
+  tool target is now absolute and a missing file is a hard error.
 - **Windows packaging fixes found without Windows.** The `.bat` launcher set
   `FOAMFLOW_WORKSPACE`, but the backend reads `FOAMGUI_WORKSPACE`, so the
   `%LOCALAPPDATA%` workspace override was ignored; both MSI shortcuts pointed at
