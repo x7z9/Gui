@@ -697,16 +697,22 @@ async def geometry_mesh(name: str, payload: dict | None = None):
     proj = openfoam.probe()
     runner = get_runner()
     try:
+        # The studio always edits *its* domain: whatever is on screen is what gets
+        # meshed.  Re-meshing a stale blockMeshDict and showing the new suggestions
+        # next to it (33,800 promised, 1,600 delivered) is how a tool loses trust.
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        written = meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                                     layers=int(payload.get("layers", 3)),
+                                     budget=payload.get("budget"),
+                                     snappy=bool(payload.get("snappy", True)))
         if proj.get("installed"):
-            if payload.get("domain"):
-                meshing.write_case(name, geometry.Domain.from_json(payload["domain"]),
-                                   level=int(payload.get("level", 2)))
             job = simulate.utility(name, runner, "blockMesh", [])
             job.meta["engine"] = "openfoam"
-            return ok(job.summary())
+            return ok({**job.summary(), "plan": written["plan"]})
         t0 = time.time()
         out = meshing.demo_blockmesh(name)
         return ok({"demo": True, "seconds": round(time.time() - t0, 2), **out,
+                   "plan": written["plan"], "dict": "system/blockMeshDict",
                    "note": "OpenFOAM is not installed, so this polyMesh was built by the "
                            "built-in mesher from your system/blockMeshDict. It is a real "
                            "polyMesh: field maps, checkMesh-style metrics and the demo "
@@ -725,7 +731,9 @@ async def geometry_snappy(name: str, payload: dict | None = None):
         dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
         if proj.get("installed"):
             meshing.write_case(name, dom, level=int(payload.get("level", 2)),
-                               layers=int(payload.get("layers", 3)))
+                               layers=int(payload.get("layers", 3)),
+                               budget=payload.get("budget"),
+                               snappy=bool(payload.get("snappy", True)))
             args = ["-overwrite"] if payload.get("overwrite", True) else []
             return ok(simulate.utility(name, runner, "snappyHexMesh", args).summary())
         return ok(meshing.demo_snappy(name, dom, int(payload.get("level", 2))))

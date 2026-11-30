@@ -131,7 +131,17 @@ for (const tab of tabs) {
       if (!kinds) failures.push('geometry studio: no primitives to add');
       const plan = host.querySelector('#geo-count')?.textContent || '';
       if (!/cells/.test(plan)) failures.push(`geometry studio: no cell estimate (${plan})`);
-      console.log(`  ${tab.padEnd(8)} geometry studio: ${kinds} primitives, ${plan}`);
+
+      // the promise on the left and the mesh on the right must be the same mesh
+      host.querySelector('#btn-geo-mesh').click();
+      await new Promise((r) => setTimeout(r, 6000));
+      const log = host.querySelector('#geo-log')?.textContent || '';
+      const m = log.match(/plan: blockMesh (\d+ × \d+ × \d+) = (\d+) cells/);
+      const said = (host.querySelector('#geo-suggest')?.textContent || '').match(/blockMesh: ([\d,]+) cells/);
+      if (!m) failures.push('geometry studio: blockMesh printed no plan');
+      else if (said && Number(said[1].replace(/,/g, '')) !== Number(m[2])) {
+        failures.push(`geometry studio: suggested ${said[1]} cells but meshed ${m[2]}`);
+      } else console.log(`  ${tab.padEnd(8)} blockMesh honoured the plan: ${m[1]} = ${m[2]} cells`);
     }
     if (tab === 'post' && host.querySelector('#btn-ai')) {
       // the AI panel is the headline feature of this tab: it must produce cards

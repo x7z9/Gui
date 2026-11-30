@@ -59,9 +59,9 @@ export async function geometryStudio(host, caseName) {
       state.budget = s.budget;
       sugBox.innerHTML = `
         <div class="inline" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <span class="chip ${s.overBudget ? 'miss' : 'ok'}">≈ ${fmt.num(s.estimatedCells, 0)} cells</span>
+          <span class="chip ${s.overBudget ? 'miss' : 'ok'}" title="castellated cells after snappy refinement">≈ ${fmt.num(s.estimatedCells, 0)} cells after refinement</span>
+          <span class="chip" title="the uniform block blockMesh builds right now">blockMesh: ${fmt.num(s.baseCells, 0)} cells (${s.divisions.join(' × ')})</span>
           <span class="chip">level ${s.level}</span>
-          <span class="chip">${s.divisions.join(' × ')} blocks</span>
           <span class="chip">cell ${fmt.num(s.backdropCellSize, 4)} m</span>
           <span class="chip">y⁺ ${s.yPlus} → first layer ${fmt.num(s.firstLayer, 7)} m</span>
           <span class="chip">Re ${fmt.num(s.reynolds, 0)}</span>
@@ -182,7 +182,8 @@ export async function geometryStudio(host, caseName) {
     const say = (t) => { log.textContent += `${t}\n`; log.scrollTop = log.scrollHeight; };
     try {
       if (which === '#btn-geo-mesh' || which === '#btn-geo-snappy') {
-        const body = { domain: dom, level: state.level, layers: state.layers };
+        const body = { domain: dom, level: state.level, layers: state.layers,
+                       budget: state.budget || null, snappy: state.snappy !== false };
         const r = await api.post(`/api/case/${encodeURIComponent(caseName)}/geometry/` +
           (which === '#btn-geo-mesh' ? 'mesh' : 'snappy'), body);
         if (r.demo) {
@@ -200,6 +201,14 @@ export async function geometryStudio(host, caseName) {
           say('→ done (demo)');
         } else {
           say(`job ${r.id} started — watch the console below`);
+        }
+        if (r.plan) {
+          say(`plan: blockMesh ${r.plan.divisions.join(' × ')} = ${r.plan.baseCells} cells → ` +
+              `≈${r.plan.estimatedCells} after level-${r.plan.level} refinement`);
+          if (String(r.plan.divisions) !== String((plan || {}).divisions) && plan) {
+            say(`  · note: the suggestion panel had ${plan.divisions.join(' × ')} — ` +
+                'the dict on disk won; press Write dictionaries to apply the new plan');
+          }
         }
         const q = await api.get(`/api/case/${encodeURIComponent(caseName)}/geometry/quality`).catch(() => null);
         if (q) {
