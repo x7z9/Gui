@@ -21,10 +21,10 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import caseio, cases, config as C, dumps, ml, openfoam, post, simulate, tools
+from . import caseio, cases, config as C, dumps, ml, openfoam, post, security, simulate, tools
 from .bus import Bus
 
 # --------------------------------------------------------------------------
@@ -34,8 +34,65 @@ bus = Bus()
 app = FastAPI(title="FoamFlow Studio", version="1.0")
 app.mount("/static", StaticFiles(directory=C.FRONTEND_DIR), name="static")
 
+# --------------------------------------------------------------------------
+# guards (see security.py): origin, host, optional token, body cap
+# --------------------------------------------------------------------------
+def _request_token(request: Request) -> str | None:
+    return request.query_params.get("token") or request.headers.get(security.TOKEN_HEADER)
+
+
+def _guard(request: Request) -> JSONResponse | None:
+    """None = allowed, otherwise the response to send."""
+    host = request.headers.get("host", "")
+    if not security.host_allowed(host, request.url.hostname):
+        return err("host not allowed (set FOAMGUI_ALLOWED_ORIGINS to accept it)", 403)
+    if request.method not in security.SAFE_METHODS:
+        if not security.origin_allowed(request.headers.get("origin")
+                                       or request.headers.get("referer"), host):
+            return err("cross-origin request refused", 403)
+        ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if ctype and ctype not in ("application/json", "application/x-www-form-urlencoded",
+                                   "multipart/form-data", "text/plain"):
+            return err(f"unsupported content type {ctype!r}", 415)
+        if ctype == "text/plain":
+            return err("text/plain bodies are refused (use application/json)", 415)
+    if request.url.path.startswith("/api") and not security.token_ok(request.headers, _request_token(request)):
+        return err("missing or wrong X-FoamFlow-Token", 401)
+    try:
+        if int(request.headers.get("content-length") or 0) > security.MAX_BODY:
+            return err(f"body too large (limit {security.MAX_BODY // (1024 * 1024)} MB)", 413)
+    except ValueError:
+        return err("bad content-length", 400)
+    return None
+
+
+@app.middleware("http")
+async def _guards(request: Request, call_next):
+    blocked = _guard(request)
+    if blocked is not None:
+        return blocked
+    return await call_next(request)
+
+
 _runner = None
 _terminals = None
+
+
+def _local_only(request: Request) -> Response | None:
+    """Process-spawning endpoints are for this machine only.
+
+    A browser preview (or any port-forwarded session) reaches the API over the
+    network; that is the GUI.  But nobody outside should be able to start
+    processes, so when the server was told it lives behind a proxy
+    (FOAMGUI_PROXY_ORIGIN) shell/solver/terminal calls must be accompanied by
+    the session token.
+    """
+    if not os.environ.get("FOAMGUI_PROXY_ORIGIN"):
+        return None
+    if security.token_ok(request.headers, _request_token(request)):
+        return None
+    return err("this endpoint can start processes; an access token is required "
+               "when FoamFlow is reached through a proxy", 403)
 
 
 def get_runner():
@@ -60,6 +117,7 @@ async def _startup() -> None:
     get_runner()
     get_terminals()
     bus.attach_loop(asyncio.get_running_loop())
+    security.set_workspace_root(C.WORKSPACE)
     # warm the environment probe in the background (can take a second)
     asyncio.get_running_loop().run_in_executor(None, openfoam.probe)
 
@@ -82,7 +140,11 @@ def err(message: str, status: int = 400) -> JSONResponse:
 
 @app.exception_handler(Exception)
 async def _unhandled(request: Request, exc: Exception):
-    return JSONResponse({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, status_code=500)
+    # Strip the workspace root from tracebacks/messages: absolute paths are
+    # user information, and the response is readable by anything that can reach
+    # the port.
+    msg = security.redact(f"{type(exc).__name__}: {exc}", [str(C.WORKSPACE)])
+    return JSONResponse({"ok": False, "error": msg}, status_code=500)
 
 
 # --------------------------------------------------------------------------
@@ -90,7 +152,21 @@ async def _unhandled(request: Request, exc: Exception):
 # --------------------------------------------------------------------------
 @app.get("/")
 async def index():
-    return FileResponse(C.FRONTEND_DIR / "index.html")
+    """The page.  In token mode the secret is injected into <head> so the app
+    (and only the app we served) can talk to the API."""
+    html = (C.FRONTEND_DIR / "index.html").read_text()
+    tok = security.auth_token()
+    html = html.replace("__FOAMFLOW_TOKEN__", tok or "")
+    headers = {"Cache-Control": "no-store"} if tok else {}
+    if tok:
+        # only our own inline module script may run
+        headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "connect-src 'self' ws: wss:; font-src 'self' data:; "
+            "frame-ancestors 'none'; base-uri 'none'")
+        headers["X-Frame-Options"] = "DENY"
+    return PlainTextResponse(html, media_type="text/html", headers=headers)
 
 
 @app.get("/healthz")
@@ -172,7 +248,11 @@ async def make_symlinks():
 
 
 @app.post("/api/system/build")
-async def build(payload: dict | None = None):
+async def build(request: Request, payload: dict | None = None):
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
+
     """Compile the vendored tree — or, when asked for ``demo``, rehearse the flow.
 
     ``demo: true`` runs a *simulated* Allwmake whose every line starts with DEMO, so
@@ -431,8 +511,11 @@ async def case_boundary_preset(name: str, payload: dict):
 
 
 @app.post("/api/case/{name}/utility")
-async def case_utility(name: str, payload: dict):
+async def case_utility(request: Request, name: str, payload: dict):
     """Run any OpenFOAM utility inside a case (foamToVTK, postProcess, foamLog…)."""
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
     app_ = str(payload.get("app", "")).strip()
     args = [str(a) for a in payload.get("args", [])]
     try:
@@ -450,7 +533,11 @@ async def case_utility(name: str, payload: dict):
 
 
 @app.post("/api/system/exec")
-async def system_exec(payload: dict):
+async def system_exec(request: Request, payload: dict):
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
+
     """Run an arbitrary shell command in the workspace with the OpenFOAM env."""
     cmd = str(payload.get("cmd", "")).strip()
     if not cmd:
@@ -475,9 +562,9 @@ async def case_render(name: str, field: str = "U", component: str = "mag",
 @app.get("/api/file")
 async def workspace_file(path: str, download: bool = False):
     """Serve any file inside the workspace (PNGs, CSVs, reports…)."""
-    p = Path(path)
-    if not p.is_file() or C.WORKSPACE not in p.resolve().parents:
+    if not security.inside_workspace(path):
         return err("file not found", 404)
+    p = Path(path)
     mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     if download:
         return FileResponse(p, media_type=mime, filename=p.name)
@@ -499,7 +586,11 @@ async def case_times(name: str):
 # runs
 # --------------------------------------------------------------------------
 @app.post("/api/run/start")
-async def run_start(payload: dict):
+async def run_start(request: Request, payload: dict):
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
+
     try:
         summary = simulate.start(
             payload["case"], get_runner(),
@@ -610,9 +701,9 @@ async def run_report(job_id: str):
 @app.get("/api/run/file")
 async def run_file(path: str, download: bool = False):
     """Open a run artifact inline; ``?download=true`` sends it as an attachment."""
-    p = Path(path)
-    if not p.is_file() or C.WORKSPACE not in p.resolve().parents:
+    if not security.inside_workspace(path):
         return err("file not found", 404)
+    p = Path(path)
     mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     if download:
         return FileResponse(p, media_type=mime, filename=p.name)
@@ -717,7 +808,11 @@ async def ml_models():
 
 
 @app.post("/api/ml/train")
-async def ml_train(payload: dict):
+async def ml_train(request: Request, payload: dict):
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
+
     try:
         return ok(await asyncio.get_running_loop().run_in_executor(
             None, ml.train, payload.get("kind", "outcome"),
@@ -777,8 +872,12 @@ async def ml_early_stop(runId: str):
 # terminal
 # --------------------------------------------------------------------------
 @app.post("/api/term")
-async def term_create(payload: dict | None = None):
+async def term_create(request: Request, payload: dict | None = None):
     payload = payload or {}
+    blocked = _local_only(request)
+    if blocked is not None:
+        return blocked
+
     cwd = Path(payload.get("cwd") or C.CASES_DIR)
     if payload.get("case"):
         cand = C.CASES_DIR / caseio.safe_name(payload["case"], "case name")
@@ -803,6 +902,11 @@ async def term_input(term_id: str, payload: dict):
     data = payload.get("data", "")
     if payload.get("line"):
         data += "\n"
+    if not isinstance(data, str):
+        return err("data must be a string")
+    if len(data) > security.MAX_TERMINAL_WRITE:
+        return err(f"paste too large (limit {security.MAX_TERMINAL_WRITE // 1024} KB "
+                   "-- write a file and run it instead)", 413)
     term.write(data)
     return ok({"written": len(data)})
 
@@ -834,7 +938,17 @@ async def term_close(term_id: str):
 # --------------------------------------------------------------------------
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
-    await websocket.accept()
+    host = websocket.headers.get("host", "")
+    origin = websocket.headers.get("origin")
+    if not security.host_allowed(host, websocket.url.hostname) or \
+            not security.origin_allowed(origin, host) or \
+            not security.token_ok(websocket.headers, websocket.query_params.get("token")):
+        await websocket.close(code=1008)      # policy violation: never accept
+        return
+    try:
+        await websocket.accept()
+    except RuntimeError:
+        return
     q = bus.subscribe()
     try:
         await websocket.send_text(json.dumps({"kind": "hello", "payload": {

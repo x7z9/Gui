@@ -13,12 +13,27 @@ import { renderMl } from './views/ml.js';
 import { renderLearn } from './views/learn.js';
 import { renderTools } from './views/tools.js';
 
+// ---------------------------------------------------------------- session token
+// The desktop shell and `--token` server mode hand out a shared secret through
+// <meta name="foamflow-token">.  When present every request carries it, so a
+// hostile page on the same machine cannot drive the API.
+const SESSION_TOKEN = document.querySelector('meta[name="foamflow-token"]')?.content || '';
+
+function withToken(path) {
+  if (!SESSION_TOKEN) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}token=${encodeURIComponent(SESSION_TOKEN)}`;
+}
+
 // ---------------------------------------------------------------- api client
 export const api = {
   async call(path, { method = 'GET', body = null } = {}) {
+    const headers = {};
+    if (body) headers['Content-Type'] = 'application/json';
+    if (SESSION_TOKEN) headers['X-FoamFlow-Token'] = SESSION_TOKEN;
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : null,
     });
     let json;
@@ -165,7 +180,8 @@ export function setCase(name) {
 let ws = null;
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  const tok = SESSION_TOKEN ? `?token=${encodeURIComponent(SESSION_TOKEN)}` : '';
+  ws = new WebSocket(`${proto}://${location.host}/ws${tok}`);
   ws.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     handle(msg.kind, msg.payload);
