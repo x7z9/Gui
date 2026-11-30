@@ -76,9 +76,15 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
     & (Join-Path $wix "candle.exe") -nologo -dVersion="$version" -dAppDir="$app" `
         -out $harvestObj $harvest
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $harvestObj)) { throw "candle.exe failed on harvest.wxs" }
-    & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension -sice:ICE61 `
-        -out $msiFull $appObj $harvestObj
-    if ($LASTEXITCODE -ne 0) { throw "light.exe failed" }
+    $lightLog = Join-Path $work "light.log"
+    & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension -sice:ICE61 -sice:ICE91 `
+        -out $msiFull $appObj $harvestObj 2>&1 | Tee-Object -FilePath $lightLog
+    $lightCode = $LASTEXITCODE
+    if ($lightCode -ne 0) {
+      # repeat the errors alone: the full output is mostly ICE91 warnings
+      Get-Content $lightLog | Select-String -Pattern ": error " | ForEach-Object { Write-Host $_ }
+      throw "light.exe failed ($lightCode), see build/wix/light.log"
+    }
     if (-not (Test-Path $msiFull)) { throw "light.exe reported success but $msiFull is missing" }
     Write-Host "msi  -> $msiFull"
   } finally { Pop-Location }
