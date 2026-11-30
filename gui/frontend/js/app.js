@@ -217,10 +217,24 @@ export function setDock(open) {
   document.getElementById('dock-toggle').textContent = open ? '▾' : '▸';
 }
 
+const TERM_BACKLOG = 500;      // lines kept in the dock (a pty can emit thousands)
+
+/** Drop the oldest lines once the terminal buffer grows past TERM_BACKLOG. */
+export function trimTerminal(el, limit = TERM_BACKLOG) {
+  if (!el) return;
+  const lines = el.textContent.split('\n');
+  if (lines.length > limit * 2) {          // trim in batches, not on every keystroke
+    el.textContent = lines.slice(-limit).join('\n');
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
 export function appendTerm(text) {
+  if (!termEl) return;
   const atBottom = termEl.scrollTop + termEl.clientHeight >= termEl.scrollHeight - 30;
   // keep ANSI colours readable: convert escape sequences we understand
-  termEl.innerHTML += colourise(text);
+  termEl.insertAdjacentHTML('beforeend', colourise(text));
+  trimTerminal(termEl);
   if (atBottom) termEl.scrollTop = termEl.scrollHeight;
 }
 

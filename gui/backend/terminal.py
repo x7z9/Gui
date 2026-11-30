@@ -27,7 +27,7 @@ from typing import Optional
 
 from . import openfoam
 
-MAX_BUFFER = 200_000          # characters kept for replay
+MAX_BUFFER = 60_000           # characters kept for replay (a pty can flood)
 
 
 class Terminal:
@@ -67,8 +67,8 @@ class Terminal:
         self.pid = pid
         # prime the shell: prompt, banner, case cd
         banner = (
-            f'echo -e "\\033[36mFoamFlow terminal\\033[0m  ({self.title})  '
-            f'OpenFOAM ${{WM_PROJECT_VERSION:-14}}  cwd=$(pwd)"\n'
+            'echo -e "\\033[36mFoamFlow terminal\\033[0m  '
+            f'({self.title})  OpenFOAM ${{WM_PROJECT_VERSION:-14}}  cwd=$(pwd)"\n'
         )
         threading.Thread(target=self._reader_loop, daemon=True).start()
         time.sleep(0.05)
