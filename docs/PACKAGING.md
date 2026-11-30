@@ -74,10 +74,12 @@ entry and a desktop shortcut.
 
 WiX v3 is required for the MSI (`candle.exe`/`light.exe`); the GitHub
 `windows-2022` image has it. Without WiX the script prints a warning and still
-produces the zip — a missing MSI never blocks a release. Both files are attached to
-the release by the `windows` job in `.github/workflows/release.yml`, which first
-runs the backend from the frozen build on `:8011` and waits for `/api/health`
-before it uploads anything.
+produces the zip — a missing MSI never blocks a release. Both files are attached to the release by the `windows` job in
+`.github/workflows/release.yml`, which first runs the backend from the frozen build
+on `:8011` and waits for `/api/health` before it uploads anything. That job runs in
+parallel with the Linux job and cannot block it: a Windows failure still ships the
+Linux artifacts, and the release simply goes out without the zip and MSI. When they
+are present, the publish step appends their hashes to `dist/SHA256SUMS`.
 
 ## macOS: `.app` and `.dmg`
 

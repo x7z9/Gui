@@ -16,7 +16,6 @@ jobs:
   publish:
     name: Build and publish Linux artifacts
     runs-on: ubuntu-24.04
-    needs: [windows]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +51,11 @@ jobs:
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppDir" \
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppImage"
 
-      - name: Fetch the Windows build
+      # The Windows job runs in parallel: it is the slowest one and its MSI needs
+      # WiX, so it must not be able to hold up the Linux release.  If it finished,
+      # its zip/MSI ride along; if it failed, the Linux artifacts still ship.
+      - name: Fetch the Windows build (if it finished)
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: windows-builds
@@ -61,7 +64,9 @@ jobs:
       - name: Release checklist sanity
         run: |
           test -s dist/SHA256SUMS
-          ls -l dist/windows || echo "no Windows artifacts (the windows job failed)"
+          ls -l dist/windows 2>/dev/null || echo "no Windows artifacts this time"
+          # their hashes must be in SHA256SUMS or the release's own instructions break
+          (cd dist/windows 2>/dev/null && sha256sum * 2>/dev/null >> ../SHA256SUMS && sort -u ../SHA256SUMS -o ../SHA256SUMS) || true
           grep -q "CHANGELOG" /dev/null || true
           echo "artifacts:"; ls -l dist
 
