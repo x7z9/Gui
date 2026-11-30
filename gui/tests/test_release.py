@@ -73,23 +73,50 @@ def post(url: str, path: str, body: dict, timeout: float = 15.0):
 # --------------------------------------------------------------------------
 # installers
 # --------------------------------------------------------------------------
+def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        print(f"  ! {' '.join(map(str, cmd))[:160]}")
+        print((r.stdout or "")[-1200:])
+        print((r.stderr or "")[-1200:])
+    return r
+
+
 def install_wheel(art: Path, work: Path) -> Path:
     venv = work / "venv"
-    subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)], check=True)
+    # 1) a plain venv (like a fresh machine); pass --system-site-packages when
+    #    you want the developer's science stack visible to the installed copy
+    if run([sys.executable, "-m", "venv", str(venv)]).returncode:
+        # 2) some distros ship venv without pip: bootstrap it
+        run([sys.executable, "-m", "pip", "install", "-q", "--user", "virtualenv"])
+        run([sys.executable, "-m", "virtualenv", str(venv)])
     pip = venv / "bin" / "pip"
-    r = subprocess.run([str(pip), "install", "-q", "--no-deps", str(art)], capture_output=True, text=True)
+    if not pip.exists():
+        pip = venv / "bin" / "python3"           # -m pip fallback
+    cmd = ([str(pip), "install"] if pip.name == "pip" else [str(pip), "-m", "pip", "install"])
+    # what a user does: install the wheel *with* its dependencies
+    r = run(cmd + ["-q", str(art.resolve())])
+    if r.returncode:                             # offline / restricted index: use what is here
+        print("  ..  network install failed, falling back to --no-deps")
+        r = run(cmd + ["-q", "--no-deps", str(art.resolve())])
     if r.returncode:
-        print(r.stdout[-1500:], r.stderr[-1500:])
-        raise SystemExit("wheel install failed")
+        raise RuntimeError("wheel install failed")
+    if not (venv / "bin" / "foamflow").exists():
+        raise RuntimeError("the wheel did not install a `foamflow` script")
     return venv / "bin" / "foamflow"
 
 
 def install_tarball(art: Path, work: Path) -> Path:
-    subprocess.run(["tar", "xzf", str(art), "-C", str(work)], check=True)
+    if run(["tar", "xzf", str(art), "-C", str(work)]).returncode:
+        raise RuntimeError("cannot unpack the tarball")
     root = next(p for p in work.iterdir() if p.is_dir() and p.name.startswith("foamflow-studio"))
     env = {**os.environ, "PREFIX": str(work / "prefix")}
-    subprocess.run(["sh", str(root / "install.sh")], env=env, check=True, capture_output=True)
-    return work / "prefix" / "bin" / "foamflow"
+    if run(["sh", str(root / "install.sh")], env=env).returncode:
+        raise RuntimeError("install.sh failed")
+    launcher = work / "prefix" / "bin" / "foamflow"
+    if not launcher.exists():
+        raise RuntimeError("install.sh did not create bin/foamflow")
+    return launcher
 
 
 def install_deb(art: Path, work: Path) -> Path | None:
@@ -97,7 +124,8 @@ def install_deb(art: Path, work: Path) -> Path | None:
         return None
     root = work / "deb"
     root.mkdir()
-    subprocess.run(["dpkg-deb", "-x", str(art), str(root)], check=True)
+    if run(["dpkg-deb", "-x", str(art), str(root)]).returncode:
+        raise RuntimeError("dpkg-deb cannot unpack the package")
     launcher = root / "usr" / "bin" / "foamflow"
     # rewrite the absolute /usr/lib path so the unpacked copy can be tested
     text = launcher.read_text().replace("/usr/lib/foamflow-studio", str(root / "usr/lib/foamflow-studio"))
@@ -110,6 +138,9 @@ def install_deb(art: Path, work: Path) -> Path | None:
 # --------------------------------------------------------------------------
 # the test itself
 # --------------------------------------------------------------------------
+VERBOSE = False
+
+
 def exercise(launcher: Path, label: str) -> None:
     print(f"\n== {label}: {launcher}")
     work = Path(tempfile.mkdtemp(prefix="fftest-"))
@@ -117,7 +148,8 @@ def exercise(launcher: Path, label: str) -> None:
     ws = work / "workspace"
     env = {**os.environ, "FOAMGUI_WORKSPACE": str(ws), "PORT": str(port),
            "FOAMFLOW_NO_WINDOW": "1", "FOAMGUI_NO_WINDOW": "1",
-           "XDG_DATA_HOME": str(work / "data")}
+           "XDG_DATA_HOME": str(work / "data"),
+           "FOAMFLOW_VENV": str(work / "bootstrap-venv")}
     env.pop("PYTHONPATH", None)
     log = open(work / "run.log", "w")
     proc = subprocess.Popen([str(launcher), "--serve", "--no-browser", "--port", str(port)],
@@ -125,7 +157,7 @@ def exercise(launcher: Path, label: str) -> None:
     url = f"http://127.0.0.1:{port}"
     try:
         ok = False
-        for _ in range(80):
+        for _ in range(240):                      # first run may bootstrap a venv
             if proc.poll() is not None:
                 break
             st, body = get(url, "/api/health", timeout=1)
@@ -134,22 +166,31 @@ def exercise(launcher: Path, label: str) -> None:
                 break
             time.sleep(0.25)
         log.flush()
-        tail = (work / "run.log").read_text()[-800:]
+        tail = (work / "run.log").read_text()[-1500:]
+        if VERBOSE or not ok:
+            print(f"  --- launcher log ({label}) ---\n{tail}")
         check(f"{label}: launcher starts and answers /api/health", ok, tail)
         if not ok:
             return
         st, body = get(url, "/")
         check(f"{label}: serves the page", st == 200 and "FoamFlow" in body, f"{st}")
+        st, body = get(url, "/api/system/status")
+        sys_status = json.loads(body).get("data", {}) if st == 200 else {}
+        check(f"{label}: /api/system/status answers", st == 200 and "openfoam" in sys_status,
+              f"{st} {body[:120]}")
         st, body = get(url, "/static/js/app.js")
         check(f"{label}: serves the front end", st == 200 and "export const api" in body, f"{st}")
         st, body = get(url, "/api/version")
         ver = json.loads(body)["data"] if st == 200 else {}
         check(f"{label}: reports its version", ver.get("version", "").startswith("2."), str(ver)[:120])
         st, body = post(url, "/api/cases", {"kind": "preview", "name": "relTest"})
-        check(f"{label}: creates a case", st == 200 and body.get("ok"), str(body)[:160])
+        check(f"{label}: creates a case", st == 200 and body.get("ok"), str(body)[:200])
         st, body = post(url, "/api/run/start", {"case": "relTest", "demo": True})
         job = (body.get("data") or {}).get("id") if st == 200 else None
-        check(f"{label}: starts a demo solve", bool(job), str(body)[:160])
+        check(f"{label}: starts a demo solve", bool(job), str(body)[:200])
+        if not job:                       # nothing else can be checked; show the log
+            log.flush()
+            print((work / "run.log").read_text()[-1200:])
         rows = 0
         if job:
             for _ in range(30):
@@ -165,8 +206,8 @@ def exercise(launcher: Path, label: str) -> None:
             st, body = get(url, f"/api/run/{job}")
             status = json.loads(body)["data"]["status"] if st == 200 else "?"
             check(f"{label}: stops the solve", status in ("stopped", "done"), status)
-            check(f"{label}: workspace is where we asked", str(ws) in json.dumps(get(url, "/api/system/status")[1]),
-                  "")
+            check(f"{label}: workspace is where we asked",
+                  str(ws) in json.dumps(sys_status), str(sys_status.get("workspace")))
     finally:
         proc.terminate()
         try:
@@ -178,11 +219,14 @@ def exercise(launcher: Path, label: str) -> None:
 
 
 def main() -> int:
+    global VERBOSE
     ap = argparse.ArgumentParser()
     ap.add_argument("artifacts", nargs="*")
     ap.add_argument("--all", action="store_true", help="everything in dist/")
     ap.add_argument("--no-install", action="store_true", help="only check the archives are well formed")
+    ap.add_argument("--verbose", action="store_true", help="stream the launcher log while testing")
     args = ap.parse_args()
+    VERBOSE = args.verbose
     dist = Path(__file__).resolve().parents[2] / "dist"
     arts = [Path(a) for a in args.artifacts]
     if args.all:
@@ -200,16 +244,22 @@ def main() -> int:
             if args.no_install:
                 check(f"{art.name}: {art.stat().st_size / 1e6:.2f} MB", art.stat().st_size > 50_000, "")
                 continue
-            if art.suffix == ".whl":
-                exercise(install_wheel(art, tmp), "wheel")
-            elif art.suffix == ".deb":
-                launcher = install_deb(art, tmp)
-                if launcher:
-                    exercise(launcher, "deb")
+            kind = {".whl": "wheel", ".deb": "deb", ".gz": "tarball"}[art.suffix]
+            try:
+                if art.suffix == ".whl":
+                    launcher = install_wheel(art, tmp)
+                elif art.suffix == ".deb":
+                    launcher = install_deb(art, tmp)
+                    if launcher is None:
+                        print("  --  dpkg-deb not available, skipping deb")
+                        continue
                 else:
-                    print("  --  dpkg-deb not available, skipping deb")
-            elif art.suffix == ".gz":
-                exercise(install_tarball(art, tmp), "tarball")
+                    launcher = install_tarball(art, tmp)
+            except Exception as exc:
+                check(f"{art.name}: installs", False, f"{type(exc).__name__}: {exc}")
+                continue
+            check(f"{art.name}: installs", True)
+            exercise(launcher, kind)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

@@ -117,6 +117,10 @@ window toolkit (`python3-gi`, `gir1.2-webkit2-4.1`) are *recommended* — withou
 toolkit the app opens in your browser instead of its own window, without numpy the
 UI still runs but mesh/field rendering asks you to install it.
 
+On a machine without FastAPI the launcher prepares a private Python environment
+once (`~/.local/share/foamflow-studio/.venv`) and installs the two server packages
+there; `FOAMFLOW_NO_AUTOINSTALL=1` turns that off for package-managed systems.
+
 ```bash
 foamflow                 # opens the window (or the browser), private workspace
 foamflow --serve         # headless / remote: prints the URL, binds 127.0.0.1

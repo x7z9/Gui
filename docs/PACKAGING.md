@@ -63,6 +63,17 @@ installable formats.
       dist/foamflow-studio_2.0.0_all.deb dist/SHA256SUMS
    ```
 
+## First run on a machine without FastAPI
+
+The `.deb` and tarball use the system Python, which on a fresh Ubuntu does not have
+FastAPI yet. Instead of a traceback the launcher creates a private environment
+(`~/.local/share/foamflow-studio/.venv`, override with `FOAMFLOW_VENV`) and
+pip-installs *fastapi* and *uvicorn* there — once, ~2 MB, no root. Machines that
+manage Python themselves set `FOAMFLOW_NO_AUTOINSTALL=1` and provide
+`python3-fastapi` (the `.deb` recommends doing exactly that). The release test
+simulates both worlds: a normal machine and `env -i` with a Python that has no
+FastAPI at all.
+
 ## Why the desktop shell is small
 
 The GUI is a FastAPI app plus ES modules, so "desktop" only needs a window and a
