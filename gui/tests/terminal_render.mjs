@@ -70,5 +70,22 @@ check('an OpenFOAM log renders as plain text',
       tidy.includes('Create mesh for time = 0') && tidy.includes('Final residual') && !tidy.includes('\u001b'),
       tidy.slice(0, 120));
 
+// ---- output that arrives before the tab is registered must not be lost -------
+const { enrollTerminals, state: appState } = await import(resolve(root, 'frontend/js/app.js'));
+const early = '\u001b[36mFoamFlow terminal\u001b[0m  (shell)  OpenFOAM 14\r\n';
+// deliver it through the real websocket handler (unknown terminal id -> pending)
+const { handle } = await import(resolve(root, 'frontend/js/app.js'));
+check('output for an unknown shell is accepted', typeof handle === 'function', typeof handle);
+if (typeof handle === 'function') {
+  handle('term', { terminalId: 'early-shell', data: early });
+  appState.terms.set('early-shell', { id: 'early-shell', title: 'shell', buffer: '', alive: true });
+  appState.activeTerm = 'early-shell';
+  enrollTerminals();
+  check('buffered output is attached once the tab exists', (document.getElementById('term').textContent || '')
+    .includes('FoamFlow terminal'), document.getElementById('term').textContent.slice(0, 80));
+  check('attached output has no escape codes',
+    !(document.getElementById('term').textContent || '').includes('\u001b'), 'esc');
+}
+
 console.log(`\n${pass}/${pass + fail} terminal renderer checks passed`);
 process.exit(fail ? 1 : 0);

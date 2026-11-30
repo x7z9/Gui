@@ -190,7 +190,8 @@ function connectWS() {
   ws.onerror = () => ws.close();
 }
 
-function handle(kind, p) {
+/** Route one websocket message.  Exported so tests can drive it without a socket. */
+export function handle(kind, p) {
   if (kind === 'hello') {
     (p.jobs || []).forEach((j) => state.jobs.set(j.id, j));
     return;
@@ -229,8 +230,14 @@ function handle(kind, p) {
     return;
   }
   if (kind === 'term') {
-    const t = state.terms.get(p.terminalId);
-    if (!t) return;
+    let t = state.terms.get(p.terminalId);
+    if (!t) {
+      // The shell prints its prompt as soon as the pty exists -- that can be
+      // before the POST /api/term response has been processed and the tab
+      // registered. Keep the bytes; enrollTerminals() attaches them later.
+      if (p.data) pendingTerm.set(p.terminalId, (pendingTerm.get(p.terminalId) || '') + p.data);
+      return;
+    }
     if (p.closed) { t.alive = false; renderDockTabs(); }
     if (p.data) {
       t.buffer = (t.buffer || '') + p.data;
@@ -242,6 +249,20 @@ function handle(kind, p) {
 
 // ---------------------------------------------------------------- terminal dock
 const termEl = document.getElementById('term');
+const pendingTerm = new Map();       // terminalId -> output that arrived before the tab existed
+
+/** Register shell output buffered before its tab was known. */
+export function enrollTerminals() {
+  if (!pendingTerm.size) return;
+  for (const tid of [...pendingTerm.keys()]) {
+    const t = state.terms.get(tid);
+    if (!t) continue;                 // a shell we never asked for: leave it buffered
+    const data = pendingTerm.get(tid) || '';
+    pendingTerm.delete(tid);
+    t.buffer = (t.buffer || '') + data;
+    if (state.activeTerm === tid) appendTerm(data);
+  }
+}
 export function setDock(open) {
   const dock = document.getElementById('dock');
   dock.dataset.collapsed = open ? 'false' : 'true';
@@ -342,6 +363,7 @@ export async function ensureTerminal(cwd) {
   state.terms.set(data.id, { ...data, buffer: '' });
   state.activeTerm = data.id;
   resetTerminal();
+  enrollTerminals();
   renderDockTabs();
   return data.id;
 }
@@ -354,6 +376,11 @@ function renderDockTabs() {
     b.onclick = async () => {
       state.activeTerm = id;
       replayTerminal(t.buffer || '');
+      if (!t.buffer) {
+        api.get(`/api/term/${id}/buffer`)
+          .then((d) => { if (d && d.buffer) { t.buffer = d.buffer; replayTerminal(t.buffer); } })
+          .catch(() => {});
+      }
       renderDockTabs();
       document.getElementById('term-line').focus();
     };
@@ -371,6 +398,7 @@ document.getElementById('dock-new').onclick = async () => {
   const data = await api.post('/api/term', { title: 'shell' });
   state.terms.set(data.id, { ...data, buffer: '' });
   state.activeTerm = data.id;
+  enrollTerminals();
   renderDockTabs();
   document.getElementById('term-line').focus();
 };
