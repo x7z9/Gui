@@ -55,6 +55,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `softprops/action-gh-release` fails the step outright in that case. The file list
   is now built from the artifacts that actually exist, with a guard that refuses to
   publish a release containing only `SHA256SUMS`.
+- **The MSI could never link.** `foamflow.wxs` declared the desktop shortcut's
+  `Component` with a `Directory` attribute while nesting it inside a `Directory`
+  element, and WiX rejects that (CNDL0062) — `candle` produced no `.wixobj`, so the
+  build failed with a misleading "light.exe failed". The desktop folder is now
+  declared once, under `ProgramMenuFolder`, and the build script checks `heat`,
+  both `candle` runs and `light`, including the files they should have written.
 - **The Windows freeze never had a working spec.** `foamflow-win.spec` computed the
   repo as `Path(SPECPATH).parents[3]`, one level above the checkout, so its own
   "front-end not found" assert failed before PyInstaller started; and the build

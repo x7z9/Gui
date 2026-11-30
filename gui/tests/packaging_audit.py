@@ -81,6 +81,24 @@ if 'upload-files.txt' not in rel:
 if re.search(r"^\s+dist/\*", rel, re.M):
     errors.append("release.yml: passes raw dist globs to the release publisher")
 
+# WiX authoring rules candle rejects with CNDL0062: a Component nested under a
+# Directory must not repeat @Directory (that silently produced no .wixobj).
+for m in re.finditer(r"<Component\b[^>]*>", wxs):
+    if 'Directory="' in m.group(0):
+        errors.append(f"foamflow.wxs: nested Component repeats @Directory: {m.group(0)[:60]}")
+if wxs.count('Id="DesktopFolder"') != 1:
+    errors.append("foamflow.wxs: DesktopFolder must be declared exactly once")
+# candle must be checked, not just light — otherwise its error hides behind LGHT0103
+for tool, out in (("candle.exe", "$appObj"), ("candle.exe", "$harvestObj"), ("heat.exe", "$harvest")):
+    call = ps1.find(f'& (Join-Path $wix "{tool}")')
+    if call == -1:
+        errors.append(f"build-windows.ps1 never runs {tool}")
+        continue
+    # the guard must mention both the exit code and the file that must exist
+    guard = ps1[call:call + 700]
+    if "LASTEXITCODE" not in guard or "Test-Path" not in guard:
+        errors.append(f"build-windows.ps1 does not verify {tool} (exit code and output file)")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:

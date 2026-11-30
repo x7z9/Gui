@@ -67,13 +67,15 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
   # component, so the MSI installs exactly what the zip contains.
   & (Join-Path $wix "heat.exe") dir $app -cg AppFiles -dr APPLICATIONFOLDER -gg -srd `
       -var var.AppDir -out $harvest -sfrag -sreg
-  if ($LASTEXITCODE -ne 0) { throw "heat.exe failed" }
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $harvest)) { throw "heat.exe failed (no $harvest)" }
   Push-Location $PSScriptRoot
   try {
     & (Join-Path $wix "candle.exe") -nologo -dVersion="$version" -dAppDir="$app" `
         -out $appObj "$PSScriptRoot/foamflow.wxs"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $appObj)) { throw "candle.exe failed on foamflow.wxs" }
     & (Join-Path $wix "candle.exe") -nologo -dVersion="$version" -dAppDir="$app" `
         -out $harvestObj $harvest
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $harvestObj)) { throw "candle.exe failed on harvest.wxs" }
     & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension -sice:ICE61 `
         -out $msiFull $appObj $harvestObj
     if ($LASTEXITCODE -ne 0) { throw "light.exe failed" }
