@@ -71,6 +71,18 @@ async function shot(name) {
   }
 }
 
+/** Wait until the post-process panes hold real results, not a spinner or an error. */
+async function waitForResults(scope = page, selector = '#field-wrap img, #time-wrap img', ms = 120000) {
+  try {
+    await scope.waitForSelector(selector, { timeout: ms });
+    return true;
+  } catch {
+    const text = await scope.locator('#field-wrap, #time-wrap').first().innerText().catch(() => '');
+    console.warn(`results did not render in ${ms / 1000}s: ${text.slice(0, 160)}`);
+    return false;
+  }
+}
+
 /** Click only if the control exists; never let one missing button abort the run. */
 async function press(selector, wait = 1500) {
   const el = page.locator(selector);
@@ -111,9 +123,11 @@ for (let i = 0; i < 60; i += 1) {
 }
 await view('post');
 // render a real field and build the timeline so the shot shows results, not buttons
-await press('#btn-load', 1200);
-await press('#btn-field', 6000);          // the renderer + image load on a slow CI box
-await press('#btn-timeline', 6000);
+await press('#btn-load', 1500);
+await press('#btn-field', 0);
+await waitForResults(page, '#field-wrap img');       // the renderer on a slow CI box
+await press('#btn-timeline', 0);
+await waitForResults(page, '#time-wrap img');
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
@@ -130,7 +144,8 @@ await dpage.waitForTimeout(1800);
 if (await dpage.locator('#btn-field').count()) {
   await dpage.locator('#btn-field').first().click({ timeout: 5000 }).catch(() => {});
 }
-await dpage.waitForTimeout(2500);
+await waitForResults(dpage, '#field-wrap img');
+await dpage.waitForTimeout(800);
 await dpage.screenshot({ path: `${outDir}/post-dark.png` });
 written.push('post-dark.png');
 console.log('post-dark.png');
