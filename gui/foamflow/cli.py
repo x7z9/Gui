@@ -62,10 +62,26 @@ def wait_for(url: str, timeout: float = 30.0) -> bool:
     return False
 
 
+REQUIRED = {"uvicorn": "uvicorn", "fastapi": "fastapi"}
+
+
+def _missing_deps() -> list[str]:
+    import importlib.util
+    return [pkg for mod, pkg in REQUIRED.items() if importlib.util.find_spec(mod) is None]
+
+
 def serve(host: str, port: int, token: str | None):
     os.environ.setdefault("FOAMFLOW_APP_NAME", "FoamFlow Studio")
     if token:
         os.environ["FOAMGUI_AUTH_TOKEN"] = token
+    missing = _missing_deps()
+    if missing:
+        # A traceback is the wrong answer for "you installed it without its
+        # dependencies": say what is missing and how to fix it.
+        print(f"FoamFlow Studio cannot start: missing {', '.join(missing)}.\n"
+              f"  pip install {' '.join(missing)}      # or: pip install 'foamflow-studio'\n"
+              f"  Debian/Ubuntu: sudo apt install python3-fastapi python3-uvicorn", file=sys.stderr)
+        return
     import uvicorn
     from backend.server import app
     uvicorn.run(app, host=host, port=port, log_level=os.environ.get("FOAMFLOW_LOG", "warning"))

@@ -84,17 +84,20 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 def install_wheel(art: Path, work: Path) -> Path:
     venv = work / "venv"
-    # 1) a venv that can see the system science stack (numpy etc.)
-    if run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)]).returncode:
+    # 1) a plain venv (like a fresh machine); pass --system-site-packages when
+    #    you want the developer's science stack visible to the installed copy
+    if run([sys.executable, "-m", "venv", str(venv)]).returncode:
         # 2) some distros ship venv without pip: bootstrap it
         run([sys.executable, "-m", "pip", "install", "-q", "--user", "virtualenv"])
-        run([sys.executable, "-m", "virtualenv", "--system-site-packages", str(venv)])
+        run([sys.executable, "-m", "virtualenv", str(venv)])
     pip = venv / "bin" / "pip"
     if not pip.exists():
         pip = venv / "bin" / "python3"           # -m pip fallback
     cmd = ([str(pip), "install"] if pip.name == "pip" else [str(pip), "-m", "pip", "install"])
-    r = run(cmd + ["-q", "--no-deps", "--no-index", str(art.resolve())])
-    if r.returncode:                             # retry without --no-index (older pip)
+    # what a user does: install the wheel *with* its dependencies
+    r = run(cmd + ["-q", str(art.resolve())])
+    if r.returncode:                             # offline / restricted index: use what is here
+        print("  ..  network install failed, falling back to --no-deps")
         r = run(cmd + ["-q", "--no-deps", str(art.resolve())])
     if r.returncode:
         raise RuntimeError("wheel install failed")
@@ -170,16 +173,23 @@ def exercise(launcher: Path, label: str) -> None:
             return
         st, body = get(url, "/")
         check(f"{label}: serves the page", st == 200 and "FoamFlow" in body, f"{st}")
+        st, body = get(url, "/api/system/status")
+        sys_status = json.loads(body).get("data", {}) if st == 200 else {}
+        check(f"{label}: /api/system/status answers", st == 200 and "openfoam" in sys_status,
+              f"{st} {body[:120]}")
         st, body = get(url, "/static/js/app.js")
         check(f"{label}: serves the front end", st == 200 and "export const api" in body, f"{st}")
         st, body = get(url, "/api/version")
         ver = json.loads(body)["data"] if st == 200 else {}
         check(f"{label}: reports its version", ver.get("version", "").startswith("2."), str(ver)[:120])
         st, body = post(url, "/api/cases", {"kind": "preview", "name": "relTest"})
-        check(f"{label}: creates a case", st == 200 and body.get("ok"), str(body)[:160])
+        check(f"{label}: creates a case", st == 200 and body.get("ok"), str(body)[:200])
         st, body = post(url, "/api/run/start", {"case": "relTest", "demo": True})
         job = (body.get("data") or {}).get("id") if st == 200 else None
-        check(f"{label}: starts a demo solve", bool(job), str(body)[:160])
+        check(f"{label}: starts a demo solve", bool(job), str(body)[:200])
+        if not job:                       # nothing else can be checked; show the log
+            log.flush()
+            print((work / "run.log").read_text()[-1200:])
         rows = 0
         if job:
             for _ in range(30):
@@ -195,8 +205,8 @@ def exercise(launcher: Path, label: str) -> None:
             st, body = get(url, f"/api/run/{job}")
             status = json.loads(body)["data"]["status"] if st == 200 else "?"
             check(f"{label}: stops the solve", status in ("stopped", "done"), status)
-            check(f"{label}: workspace is where we asked", str(ws) in json.dumps(get(url, "/api/system/status")[1]),
-                  "")
+            check(f"{label}: workspace is where we asked",
+                  str(ws) in json.dumps(sys_status), str(sys_status.get("workspace")))
     finally:
         proc.terminate()
         try:
