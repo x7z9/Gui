@@ -95,7 +95,79 @@ export async function renderMl() {
           : '<div class="empty">No models yet — train one on the left.</div>'}
       </div>
     </div>
+
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Model zoo — pretrained &amp; bring your own</h2>
+        <span class="spacer"></span>
+        <button class="btn tiny" id="btn-zoo-load">open the zoo</button>
+      </div>
+      <p class="sub">Local, explainable models (runtime, y⁺, drag prior, field upscaling) and
+      models from the Hugging Face Hub / ONNX. Each entry names the package it needs and the
+      exact command if that package is missing — this page never installs anything behind
+      your back.</p>
+      <div id="zoo-wrap"><div class="empty">Open the zoo to see what is available on this machine.</div></div>
+    </div>
   </div>`);
+
+  // ---- model zoo ---------------------------------------------------------
+  const zooWrap = view.querySelector('#zoo-wrap');
+  view.querySelector('#btn-zoo-load').onclick = async () => {
+    zooWrap.innerHTML = '<div class="empty"><span class="spin"></span> reading the registry…</div>';
+    try {
+      const z = await api.get('/api/ml/zoo');
+      const badge = (ok, label) => `<span class="chip ${ok ? 'ok' : 'miss'}">${esc(label)}</span>`;
+      zooWrap.innerHTML = `
+        <div class="small muted" style="margin-bottom:6px">Backends on this machine</div>
+        <div class="grid g3" style="gap:6px;margin-bottom:12px">
+          ${Object.entries(z.backends).map(([k, b]) => `<div class="card tight">
+            <b>${esc(k)}</b> ${badge(b.available, b.available ? (b.version || 'installed') : 'missing')}
+            <div class="small muted">${esc(b.what)}</div>
+            ${b.available ? '' : `<code class="mono small" style="word-break:break-all">${esc(b.install)}</code>`}
+          </div>`).join('')}
+        </div>
+        <table class="tbl"><thead><tr><th>model</th><th>task</th><th>output</th><th>state</th><th></th></tr></thead><tbody>
+          ${z.models.map((m) => `<tr>
+            <td><b>${esc(m.title)}</b><div class="small muted">${esc(m.id)}</div>
+              <div class="small muted">${esc(m.why || '')}</div></td>
+            <td class="small">${esc(m.task)}<div class="small muted">${esc(m.backend)}</div></td>
+            <td class="small">${esc(m.output || '—')}</td>
+            <td>${badge(m.ready, m.ready ? 'ready' : 'needs backend')}</td>
+            <td>${m.kind === 'hub' ? `<button class="btn tiny ghost" data-rm="${esc(m.id)}">remove</button>` : ''}</td>
+          </tr>`).join('')}
+        </tbody></table>
+        <div class="small muted" style="margin:14px 0 6px">Pull from the Hugging Face Hub</div>
+        <table class="tbl"><tbody>
+          ${z.suggested.map((s) => `<tr><td><b>${esc(s.title)}</b>
+            <div class="small muted">${esc(s.why)}</div>
+            <div class="small mono">${esc(s.source)}</div></td>
+            <td class="small">${esc(s.license || '')}</td>
+            <td><button class="btn tiny" data-pull="${esc(s.id)}" ${s.installed ? 'disabled' : ''}>
+              ${s.installed ? 'pulled' : 'pull'}</button></td></tr>`).join('')}
+        </tbody></table>
+        <div class="field" style="margin-top:10px"><label>…or register a local ONNX model</label>
+          <input id="onnx-path" placeholder="C:\\models\\cfd-surrogate.onnx"></div>
+        <div class="btn-row"><button class="btn" id="btn-onnx">register</button></div>
+        <pre class="log" id="zoo-log" style="min-height:70px;margin-top:8px">$ models land in ${esc(z.hubDir)}</pre>`;
+      const log = zooWrap.querySelector('#zoo-log');
+      const say = (t) => { log.textContent += `\n${t}`; log.scrollTop = log.scrollHeight; };
+      const pull = async (id) => {
+        say(`pulling ${id} …`);
+        try { say(JSON.stringify(await api.post('/api/ml/zoo/pull', { id }), null, 1).slice(0, 900)); }
+        catch (e) { say(`failed: ${e.message}${e.hint ? `\n  hint: ${e.hint}` : ''}`); }
+      };
+      zooWrap.querySelectorAll('[data-pull]').forEach((b) => b.onclick = () => pull(b.dataset.pull));
+      zooWrap.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
+        await api.post('/api/ml/zoo/remove', { id: b.dataset.rm }).catch(() => {});
+        b.closest('tr').remove();
+        say(`removed ${b.dataset.rm}`);
+      });
+      zooWrap.querySelector('#btn-onnx').onclick = () => {
+        const path = zooWrap.querySelector('#onnx-path').value.trim();
+        if (path) pull(`onnx:${path}`);
+      };
+    } catch (e) { zooWrap.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  };
 
   view.querySelector('#kind').onchange = (e) => {
     const t = view.querySelector('#target');

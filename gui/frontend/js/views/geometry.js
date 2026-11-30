@@ -219,6 +219,23 @@ export async function geometryStudio(host, caseName) {
       say('→ written');
     } catch (e) { say(`error: ${e.message}`); toast(e.message, 'bad'); }
   }
+  $('#btn-geo-import').onclick = async () => {
+    const path = $('#geo-stl').value.trim();
+    const msg = $('#geo-stl-msg');
+    if (!path) { msg.textContent = 'give the path of an STL file'; return; }
+    msg.textContent = 'reading the surface…';
+    try {
+      const r = await api.post(`/api/case/${encodeURIComponent(caseName)}/geometry/import`, { path });
+      dom = r.domain;
+      const st = r.stats;
+      msg.textContent = `${st.triangles} triangles · ${fmt.num(st.area, 4)} m² · ` +
+        `volume ${fmt.num(st.volume, 6)} m³ · ${st.watertight ? 'watertight' : 'NOT watertight — snappy may leak'}`;
+      $('#geo-bounds').value = [...dom.backdrop.min, ...dom.backdrop.max].join(' ');
+      toast('STL imported and the box was fitted around it', 'good');
+      commit({ write: true });
+    } catch (e) { msg.textContent = `import failed: ${e.message}`; toast(e.message, 'bad'); }
+  };
+
   $('#btn-geo-write').onclick = () => writeAndMesh('#btn-geo-write');
   $('#btn-geo-mesh').onclick = () => writeAndMesh('#btn-geo-mesh');
   $('#btn-geo-snappy').onclick = () => writeAndMesh('#btn-geo-snappy');
@@ -271,6 +288,10 @@ function layout(primitives, templates) {
       </div>
       <div class="hint">Every shape can also be an STL: drop a CAD export into
       <code class="mono">constant/triSurface/</code> and name it in the snappy dictionary.</div>
+      <div class="field" style="margin-top:10px"><label>…or import an STL / CAD export</label>
+        <input id="geo-stl" placeholder="C:\cad\bracket.stl  ·  ~/Downloads/wing.stl"></div>
+      <button class="btn" id="btn-geo-import">Import STL</button>
+      <div class="small muted" id="geo-stl-msg" style="margin-top:6px"></div>
     </div>
 
     <div class="card">

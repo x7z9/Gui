@@ -74,6 +74,21 @@ def _openfoam_env() -> dict:
     return env
 
 
+def unsupported_native() -> str | None:
+    """Windows has no native OpenFOAM build; say it once, clearly.
+
+    The GUI, the demo solver, case editing and all post-processing work on
+    Windows, so this is a statement about the *solver*, not a refusal to start.
+    """
+    import platform
+    if platform.system() == "Windows" and not os.environ.get("WSL_DISTRO_NAME"):
+        return ("OpenFOAM v14 has no native Windows build. Install WSL2 (wsl --install), "
+                "build or install OpenFOAM v14 inside it, then start FoamFlow from inside "
+                "WSL — or set FOAMGUI_OF_USER_DIR to a WSL installation you can reach. "
+                "The GUI's demo solver and all post-processing work here already.")
+    return None
+
+
 def probe(refresh: bool = False) -> dict:
     """Is OpenFOAM usable, where is it, and which binaries exist?"""
     if C.OF_PROBE_FILE.exists() and not refresh:
@@ -87,6 +102,11 @@ def probe(refresh: bool = False) -> dict:
         except Exception:
             pass
 
+    native = unsupported_native()
+    if native:
+        return {"installed": False, "version": None, "can_build": False,
+                "build_missing": [], "binaries": {}, "env": {}, "hint": native,
+                "native": "unsupported-platform"}
     env = _openfoam_env()
     appbin = Path(env.get("FOAM_APPBIN", C.OF_PLATFORM_BIN))
     libbin = Path(env.get("FOAM_LIBBIN", appbin.parent / "lib"))

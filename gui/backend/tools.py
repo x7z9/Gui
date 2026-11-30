@@ -139,3 +139,80 @@ def _safe_pkg(p: str) -> str:
     if not re.match(r"^[A-Za-z0-9_.\-\[\]>=<,]+$", p):
         raise ValueError(f"unsafe package spec {p!r}")
     return p
+
+
+# ---------------------------------------------------------------------------
+# platform / installation report (the Tools page "diagnose" card)
+# ---------------------------------------------------------------------------
+def diagnose() -> dict:
+    """Everything needed to tell why the app behaves differently on a machine.
+
+    Windows and macOS are first-class for the *GUI*; OpenFOAM itself is not.  The
+    report says which of those two situations you are in, rather than leaving the
+    user to guess from a failed solver run.
+    """
+    import json
+    import platform as P
+    import shutil
+    import sys
+
+    from . import config as C, openfoam
+
+    system = P.system()
+    probe = {}
+    try:
+        probe = openfoam.probe()
+    except Exception as exc:                       # a broken probe is data too
+        probe = {"installed": False, "error": str(exc)}
+
+    # the window: pywebview/WebKitGTK on Linux, WebView2 on Windows, WKWebView on macOS
+    window = {"available": False, "kind": "browser"}
+    try:
+        import importlib.util
+        if importlib.util.find_spec("webview"):
+            window = {"available": True,
+                      "kind": {"Windows": "WebView2 (pywebview)",
+                               "Darwin": "WKWebView (pywebview)"}.get(system, "WebKitGTK (pywebview)")}
+        else:
+            window["hint"] = "pip install pywebview  (Linux also: gir1.2-webkit2-4.1)"
+    except Exception:
+        pass
+
+    hints = []
+    if system == "Windows":
+        if not probe.get("installed"):
+            hints.append("OpenFOAM does not ship a native Windows build: install WSL2 "
+                         "(wsl --install), put OpenFOAM v14 inside it, and point "
+                         "FOAMGUI_OF_USER_DIR at the Linux path. The GUI, case editing, "
+                         "the demo solver and post-processing all work natively.")
+        if not window["available"]:
+            hints.append("install WebView2 (ships with Windows 11) and pywebview for a "
+                         "native window; otherwise the browser opens")
+    if system == "Linux" and not window["available"]:
+        hints.append("apt install python3-gi gir1.2-webkit2-4.1 (or pip install pywebview) "
+                     "for a native window")
+    if not probe.get("installed"):
+        hints.append("build the vendored sources on the Install page, or set "
+                     "FOAMGUI_OF_USER_DIR to an existing installation")
+
+    ws = C.WORKSPACE
+    try:
+        free = round(shutil.disk_usage(ws).free / 1e9, 1)
+    except OSError:
+        free = None
+    return {
+        "python": {"version": P.python_version(), "executable": sys.executable,
+                   "implementation": P.python_implementation()},
+        "platform": {"system": system, "machine": P.machine(), "release": P.release(),
+                     "frozen": bool(getattr(sys, "frozen", False))},
+        "openfoam": {k: probe.get(k) for k in
+                     ("installed", "version", "can_build", "build_missing", "WM_PROJECT_DIR", "hint")},
+        "window": window,
+        "workspace": {"path": str(ws), "writable": os.access(ws, os.W_OK)},
+        "disk": {"root": str(ws.anchor or "/"), "freeGb": free},
+        "environment": {k: os.environ.get(k) for k in
+                        ("FOAMFLOW_GUI_DIR", "FOAMGUI_WORKSPACE", "FOAMGUI_OF_USER_DIR",
+                         "FOAMGUI_OF_BIN", "DISPLAY", "WAYLAND_DISPLAY", "WSL_DISTRO_NAME")},
+        "hints": hints,
+        "json": json.dumps({"system": system}, default=str),
+    }

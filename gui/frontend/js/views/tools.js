@@ -2,6 +2,14 @@
 import { api, h, esc, fmt, toast, modal, go, setDock, ensureTerminal } from '../app.js';
 import { on } from '../app.js';
 
+function platformName(sys) {
+  const s = (sys?.platform?.system || '').toLowerCase();
+  if (s.includes('win')) return 'Windows';
+  if (s.includes('darwin') || s.includes('mac')) return 'macOS';
+  if (s) return 'Linux';
+  return 'platform ?';
+}
+
 export async function renderTools() {
   const [sys, rep, cases, runs] = await Promise.all([
     api.get('/api/system/status').catch(() => null),
@@ -28,6 +36,20 @@ export async function renderTools() {
         <div class="small muted">version ${esc(sys?.openfoam?.version || '—')} · ${sys?.openfoam?.installed ? 'ready' : 'not built'}</div></div>
       <div class="card tight"><b>Machine</b><div class="small" style="margin-top:6px">${sys?.cores || '?'} cores · python ${esc(sys?.python?.version || '—')}</div>
         <div class="small muted">${esc(rep?.distro?.name || '')}</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">This machine</h2>
+        <span class="spacer"></span>
+        <span class="chip" id="plat-chip">${esc(platformName(sys))}</span>
+        <button class="btn tiny" id="btn-diagnose">diagnose</button>
+      </div>
+      <p class="sub">OpenFOAM itself is Linux/macOS software. On Windows the GUI still runs:
+      the solver needs WSL2 or a Linux container, and this card tells you exactly what was
+      found instead of failing with a stack trace.</p>
+      <div id="diag-wrap" class="grid g3" style="gap:8px"></div>
+      <pre class="log" id="diag-log" style="min-height:60px;margin-top:10px">$ press diagnose for the full report</pre>
     </div>
 
     <div class="grid g2" style="margin-bottom:16px">
@@ -89,6 +111,34 @@ export async function renderTools() {
     });
     on('job', (j) => { if (j.id === job.id && j.event === 'exit') { off(); el.innerHTML += `→ ${j.status}\n`; } });
   };
+
+  // ---- platform / diagnose ------------------------------------------------
+  const diagLog = view.querySelector('#diag-log');
+  const say = (t) => { diagLog.textContent += `\n${t}`; diagLog.scrollTop = diagLog.scrollHeight; };
+  async function diagnose() {
+    view.querySelector('#diag-wrap').innerHTML = '<div class="empty"><span class="spin"></span> probing…</div>';
+    try {
+      const d = await api.get('/api/system/diagnose');
+      const cards = [
+        ['Python', d.python?.version, d.python?.executable],
+        ['Platform', d.platform?.system, `${d.platform?.machine || ''} · ${d.platform?.release || ''}`],
+        ['OpenFOAM', d.openfoam?.installed ? `v${d.openfoam.version || '?'}` : 'not installed',
+          d.openfoam?.WM_PROJECT_DIR || d.openfoam?.hint || ''],
+        ['Window toolkit', d.window?.available ? d.window.kind : 'browser fallback',
+          d.window?.hint || ''],
+        ['Workspace', d.workspace?.writable ? 'writable' : 'read-only', d.workspace?.path],
+        ['Disk free', `${d.disk?.freeGb ?? '?'} GB`, d.disk?.root],
+      ];
+      view.querySelector('#diag-wrap').innerHTML = cards.map(([k, v, note]) => `
+        <div class="card tight"><div class="small muted">${esc(k)}</div>
+          <b>${esc(v ?? '—')}</b><div class="small muted mono" style="word-break:break-all">${esc(note || '')}</div></div>`).join('');
+      diagLog.textContent = JSON.stringify(d, null, 2);
+      if (d.hints?.length) d.hints.forEach((hint) => say(`hint: ${hint}`));
+    } catch (e) {
+      diagLog.textContent = `diagnose failed: ${e.message}`;
+    }
+  }
+  view.querySelector('#btn-diagnose').onclick = diagnose;
 
   view.querySelector('#btn-util').onclick = async () => {
     const caseName = view.querySelector('#ucase').value;

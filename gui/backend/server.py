@@ -278,6 +278,12 @@ async def env_report():
     return ok(await asyncio.get_running_loop().run_in_executor(None, tools.environment_report))
 
 
+@app.get("/api/system/diagnose")
+async def system_diagnose():
+    """Platform, window toolkit, OpenFOAM and workspace — for the Tools page."""
+    return ok(await asyncio.get_running_loop().run_in_executor(None, tools.diagnose))
+
+
 @app.post("/api/system/probe")
 async def probe_again():
     return ok(openfoam.probe(refresh=True))
@@ -622,6 +628,42 @@ async def geometry_stl(name: str, payload: dict | None = None):
         return ok({"surfaces": out})
     except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
         return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/import")
+async def geometry_import(name: str, payload: dict):
+    """Import an STL (CAD export) as an obstacle and wire it into snappy.
+
+    The file is copied into constant/triSurface/, measured, and the domain gains a
+    description that points at it — so the preview, the cell estimate and the
+    snappy dictionary all know about the geometry the user actually has.
+    """
+    src = (payload.get("path") or "").strip()
+    if not src:
+        return err("give the path of an STL file (or upload it to the workspace first)")
+    p = Path(src).expanduser()
+    if not p.exists():
+        return err(f"{p} does not exist")
+    try:
+        tris = geometry.read_stl(p)
+        stats = geometry.stl_stats(tris)
+    except geometry.GeometryError as exc:
+        return err(str(exc))
+    d = meshing.case_dir(name) / "constant" / "triSurface"
+    d.mkdir(parents=True, exist_ok=True)
+    target = d / meshing._safe(p.stem + ".stl")
+    target.write_bytes(p.read_bytes())
+    lo, hi = stats["bounds"]
+    margin = 0.25 * max(hi[i] - lo[i] for i in range(3)) or 0.1
+    dom = geometry.Domain(backdrop=([lo[i] - margin for i in range(3)],
+                                    [hi[i] + margin for i in range(3)]),
+                          shapes=[geometry.Shape("box", {"min": lo, "max": hi},
+                                                 name=meshing._safe(p.stem))], name=name)
+    meshing.save(name, dom)
+    return ok({"file": str(target), "url": f"/api/file?path={target}",
+               "stats": stats, "domain": dom.to_json(),
+               "note": "the domain was fitted around the imported surface; press "
+                       "Write dictionaries to reference the STL directly"})
 
 
 @app.get("/api/case/{name}/geometry/quality")

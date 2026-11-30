@@ -125,11 +125,22 @@ for (let i = 0; i < 60; i += 1) {
 }
 await view('post');
 // render a real field and build the timeline so the shot shows results, not buttons
+// open the geometry studio on Prepare so the gallery shows the visual mesher
+await view('pre');
+await page.waitForTimeout(1200);
+await press('#btn-geo-open', 0);
+await press('#btn-geo-mesh', 0);
+await page.waitForTimeout(2500);
+await shot('geometry');
+
+await view('post');
 await press('#btn-load', 1500);
 await press('#btn-field', 0);
 await waitForResults(page, '#field-wrap img');       // the renderer on a slow CI box
 await press('#btn-timeline', 0);
 await waitForResults(page, '#time-wrap img');
+await press('#btn-ai', 0);                            // AI analysis cards
+await page.waitForTimeout(3000);
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
@@ -162,7 +173,7 @@ if (errors.length) {
   console.error(`${errors.length} console message(s) while shooting:`);
   for (const e of errors.slice(0, 8)) console.error('  ' + e);
 }
-const missing = ['home', 'pre', 'solver', 'install', 'learn', 'post', 'post-dark']
+const missing = ['home', 'pre', 'solver', 'install', 'learn', 'geometry', 'post', 'post-dark']
   .filter((n) => !written.includes(`${n}.png`));
 if (missing.length) {
   console.error(`missing screenshots: ${missing.join(', ')}`);
