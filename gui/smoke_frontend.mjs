@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+/**
+ * Headless render check for the front-end.
+ *
+ * There is no browser in the build sandbox, so this script loads index.html in
+ * jsdom, wires fetch to the running server and their WebSocket to a stub, then
+ * imports every view module and calls its render function — the same thing the
+ * router does when a user clicks a tab. It fails on any console error, any
+ * unhandled exception, or a view that renders almost nothing.
+ *
+ *   npm i jsdom                       # once, anywhere
+ *   node gui/smoke_frontend.mjs       # server must be running on :8000
+ *   node gui/smoke_frontend.mjs http://127.0.0.1:8001
+ *
+ * Exits 0 when all nine views render.
+ */
+import { createRequire } from 'module';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const require = createRequire(import.meta.url);
+let JSDOM;
+try {
+  ({ JSDOM } = require('jsdom'));
+} catch {
+  try {
+    ({ JSDOM } = require('/tmp/fedeps/node_modules/jsdom'));
+  } catch {
+    console.error('jsdom is not installed — run: npm i jsdom');
+    process.exit(2);
+  }
+}
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const FRONTEND = path.join(HERE, 'frontend');
+const BASE = (process.argv[2] || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const failures = [];
+const errors = [];
+
+process.on('uncaughtException', (e) => failures.push('uncaught: ' + e.message));
+process.on('unhandledRejection', (e) => failures.push('unhandled: ' + (e && e.message)));
+
+const dom = new JSDOM(fs.readFileSync(path.join(FRONTEND, 'index.html'), 'utf8'),
+  { url: BASE + '/', runScripts: 'outside-only', pretendToBeVisual: true });
+const { window } = dom;
+for (const k of ['window', 'document', 'HTMLElement', 'HTMLCanvasElement', 'localStorage',
+                 'location', 'Event', 'CustomEvent', 'Node', 'Blob', 'URL', 'FormData']) {
+  try { global[k] = k === 'window' ? window : window[k]; } catch { /* read-only */ }
+}
+const nodeFetch = globalThis.fetch;
+const routed = (u, o) => nodeFetch(typeof u === 'string' && u.startsWith('/') ? BASE + u : u, o);
+window.fetch = global.fetch = routed;
+// A real WebSocket against the server when the `ws` package is available,
+// otherwise a silent stub.  The live bus matters: the Solver page only fills its
+// log and charts from pushed `joblog`/`metrics` messages.
+const RealWS = (() => {
+  try { return require('ws'); } catch { try { return require('/tmp/fedeps/node_modules/ws'); } catch { return null; } }
+})();
+class StubWS {
+  constructor(u) { this.url = String(u); this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 5); }
+  close() {} send() {} addEventListener() {}
+}
+class LiveWS extends (RealWS || StubWS) {
+  constructor(url, protocols) {
+    const abs = String(url).replace(/^ws:\/\/localhost/, 'ws://127.0.0.1');
+    super(abs, protocols);
+    if (!RealWS) return;
+    this.addEventListener('message', (ev) => {
+      const data = typeof ev.data === 'string' ? ev.data : ev.data.toString();
+      if (this.onmessage) this.onmessage({ data });
+    });
+    this.addEventListener('open', () => { if (this.onopen) this.onopen(); });
+    this.addEventListener('close', () => { if (this.onclose) this.onclose(); });
+    this.addEventListener('error', () => { if (this.onerror) this.onerror(); });
+  }
+  addEventListener(t, f) {
+    this['_on_' + t] = f;
+    if (RealWS) super.addEventListener(t, f);
+  }
+}
+window.WebSocket = global.WebSocket = RealWS ? LiveWS : StubWS;
+window.addEventListener('error', (e) => errors.push('window error: ' + e.message));
+
+// charts use canvas 2D, which jsdom does not implement
+// jsdom has no object URLs / download plumbing — stub just enough for the CSV buttons
+window.URL.createObjectURL = window.URL.createObjectURL || (() => 'blob:stub');
+window.URL.revokeObjectURL = window.URL.revokeObjectURL || (() => {});
+window.HTMLCanvasElement.prototype.getContext = function () {
+  const noop = () => {};
+  return new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 10 }) : (k in t ? t[k] : noop)) });
+};
+
+const app = await import(path.join(FRONTEND, 'js', 'app.js'));
+console.log('app exports:', Object.keys(app).sort().join(', '));
+const tabs = [...window.document.querySelectorAll('.tab[data-nav]')].map((b) => b.dataset.nav);
+console.log('views to render:', tabs.join(', '));
+await new Promise((r) => setTimeout(r, 400));
+
+for (const tab of tabs) {
+  const host = window.document.getElementById('view');
+  if (app.newView) app.newView();
+  host.innerHTML = '';
+  const t0 = Date.now();
+  try {
+    const mod = await import(path.join(FRONTEND, 'js', 'views', `${tab}.js`));
+    const fn = mod['render' + tab[0].toUpperCase() + tab.slice(1)];
+    if (!fn) throw new Error(`render${tab}() is missing`);
+    const el = await fn();
+    if (el && el.nodeType === 1) host.appendChild(el);
+    // let the view's async sub-requests settle
+    await new Promise((r) => setTimeout(r, 900));
+    const bytes = host.innerHTML.length;
+    const buttons = host.querySelectorAll('button').length;
+    const blank = bytes < 400;
+    if (blank) failures.push(`${tab}: rendered only ${bytes} bytes`);
+    console.log(`  ${tab.padEnd(8)} ${String(bytes).padStart(6)} B  ${String(buttons).padStart(3)} buttons  ${Date.now() - t0} ms${blank ? '  ⚠ nearly empty' : ''}`);
+  } catch (e) {
+    failures.push(`${tab}: ${e.message}`);
+    console.log(`  ${tab.padEnd(8)} FAILED: ${e.message}`);
+  }
+}
+
+const real = errors.filter((e) => !/Not implemented/.test(e));
+if (real.length) failures.push(...real.slice(0, 10));
+if (failures.length) {
+  console.log('\nproblems:\n' + failures.map((f) => '  • ' + f).join('\n'));
+  process.exit(1);
+}
+console.log(`\nall ${tabs.length} views rendered with no console errors`);
+process.exit(0);

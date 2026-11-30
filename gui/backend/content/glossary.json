@@ -1,0 +1,27 @@
+{
+  "title": "Plain-language glossary",
+  "note": "Every word the GUI uses, explained as if to a curious 10-year-old — then the engineering meaning in brackets.",
+  "terms": [
+    {"term": "Case", "plain": "A folder that holds one simulation: what the shape is, what the fluid is, how to solve it.", "tech": "Directory with 0/, constant/, system/."},
+    {"term": "Mesh", "plain": "The shape cut into millions of tiny boxes so a computer can do maths on it. More boxes = more detail, more time.", "tech": "polyMesh: points, faces, owner/neighbour."},
+    {"term": "Cell", "plain": "One tiny box of the mesh. Everything (velocity, pressure) is stored per cell.", "tech": "Control volume; centre + volume."},
+    {"term": "Patch", "plain": "A named piece of the surface, like a sticker on the shape: inlet, outlet, wall.", "tech": "Boundary patch in polyMesh/boundary."},
+    {"term": "Boundary condition (BC)", "plain": "The rule for a patch: “this wall is not moving”, “air enters here at 5 m/s”.", "tech": "fvPatchField: fixedValue, zeroGradient, inletOutlet…"},
+    {"term": "Initial condition", "plain": "What the fluid is doing at time zero. Usually “everything is still”.", "tech": "Fields in 0/ (U, p, T…)."},
+    {"term": "Solver", "plain": "The engine that pushes time forward, step by step.", "tech": "Module executed by foamRun, e.g. incompressibleFluid."},
+    {"term": "Controller", "plain": "The program you start (foamRun). It loads the engine you chose.", "tech": "arguments/application in controlDict."},
+    {"term": "Time step (deltaT)", "plain": "How big a jump in time each calculation takes. Big jump = fast but risky.", "tech": "deltaT in controlDict; Courant < 1."},
+    {"term": "Courant number", "plain": "How far the fluid moves in one time step compared with a cell. Over 1 is like jumping over a box you should have stepped in.", "tech": "Co = |U| dt / dx."},
+    {"term": "Residual", "plain": "How wrong the equations still are. It should keep going down.", "tech": "Normalised equation imbalance per iteration."},
+    {"term": "Convergence", "plain": "The numbers stop changing: the answer has settled.", "tech": "Residuals below tolerance / steady monitored value."},
+    {"term": "fvSchemes", "plain": "Rules for how good the maths is between cells (cheap & rough, or expensive & sharp).", "tech": "ddt/grad/div/laplacian discretisation schemes."},
+    {"term": "fvSolution", "plain": "Rules for how hard the solver tries each step (iterations, relaxation).", "tech": "linear solvers, algorithms, relaxationFactors."},
+    {"term": "RAS / LES", "plain": "Two ways to handle the swirls (turbulence) that are too small to see. RAS = model them, LES = compute the big ones.", "tech": "Reynolds-averaged vs large-eddy simulation."},
+    {"term": "Decompose / parallel", "plain": "Cut the mesh into pieces so many CPU cores work at the same time.", "tech": "decomposePar + mpirun + reconstructPar."},
+    {"term": "Function object", "plain": "A little helper that watches the simulation and writes a chart or a number (forces, averages, slices).", "tech": "system/functions entries."},
+    {"term": "fvModel / fvConstraint", "plain": "Extra physics or fixes added to the equations (a heat source, a limit on pressure).", "tech": "source terms and constraint equations."},
+    {"term": "Post-processing", "plain": "Making pictures and numbers after (or during) the run.", "tech": "residuals, contours, forces, VTK/ParaView."},
+    {"term": "ParaView", "plain": "A 3-D viewer for the results. Open the case with “paraFoam”.", "tech": "External visualisation app, .foam reader."},
+    {"term": "Residual file (foamLog)", "plain": "A text file with one line per time step so you can draw a chart.", "tech": "postProcessing/<name>/0/*.dat produced by bin/foamLog."}
+  ]
+}

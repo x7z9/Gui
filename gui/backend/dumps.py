@@ -1,0 +1,383 @@
+"""
+FoamFlow Studio — mesh/field dumps and 2-D field rendering.
+
+Reads OpenFOAM's *native* case data (the same files the solvers write) and
+turns it into pictures for the browser:
+
+* ``load_mesh(case)``    – points/faces/owner/neighbour/boundary → cell volumes,
+  cell centres and the polyMesh connectivity;
+* ``read_field(case, name, time)`` – ``internalField`` of any volScalarField /
+  volVectorField / volTensorField (uniform or nonuniform, ascii or binary
+  header tolerated for ascii data);
+* ``render_field(...)``  – nearest-cell sampling on a pixel grid + matplotlib
+  colour map → PNG (no ParaView required);
+* ``slice_line(...)``    – cell values along a line (for charts).
+
+This is a lightweight viewer, not a full renderer: it is meant for quick
+feedback ("is my dam break doing what I expect?"), while `paraFoam` handles
+publication-quality 3-D rendering.
+"""
+from __future__ import annotations
+
+import math
+import re
+import threading
+from pathlib import Path
+
+import numpy as np
+
+from . import config as C
+
+try:  # optional, speeds up nearest-cell sampling
+    from scipy.spatial import cKDTree  # type: ignore
+    HAVE_SCIPY = True
+except Exception:  # pragma: no cover
+    HAVE_SCIPY = False
+
+_CACHE: dict[tuple[str, float, float], dict] = {}
+_CACHE_LOCK = threading.Lock()
+MAX_CACHE = 12
+
+
+# --------------------------------------------------------------------------
+# mesh
+# --------------------------------------------------------------------------
+_LIST_START = re.compile(r"^\s*(\d+)\s*\n?\s*\(", re.M)
+
+
+def _split_numbers(body: str) -> str:
+    """Turn OpenFOAM list text into a plain space-separated number string."""
+    body = body.replace("(", " ").replace(")", " ").replace("\n", " ").replace("\t", " ")
+    return re.sub(r"\s+", " ", body).strip()
+
+
+def _list_body(path: Path) -> str:
+    """Text between the ``N (`` header and the closing ``)`` of an ascii list."""
+    text = path.read_bytes().decode(errors="replace")
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)     # strip the banner comment
+    m = _LIST_START.search(text)
+    if not m:
+        raise ValueError(f"{path.name}: no '<N> (' list header")
+    return text[m.end(): text.rfind(")")]
+
+
+def _read_int_list(path: Path) -> np.ndarray:
+    """Flat int list (owner, neighbour, packed face stream)."""
+    return np.fromstring(_split_numbers(_list_body(path)), sep=" ", dtype=np.int64)
+
+
+def _read_points(path: Path) -> np.ndarray:
+    arr = np.fromstring(_split_numbers(_list_body(path)), sep=" ", dtype=np.float64)
+    n = arr.size // 3
+    return arr[: n * 3].reshape(n, 3)
+
+
+def _read_label_list(path: Path) -> np.ndarray:
+    return _read_int_list(path)
+
+
+def load_mesh(case: Path) -> dict:
+    """Parse polyMesh and compute cell centres/volumes (divergence theorem)."""
+    mesh_dir = case / "constant" / "polyMesh"
+    points_f = mesh_dir / "points"
+    faces_f = mesh_dir / "faces"
+    owner_f = mesh_dir / "owner"
+    neigh_f = mesh_dir / "neighbour"
+    if not points_f.exists():
+        raise FileNotFoundError(f"No polyMesh in {mesh_dir}")
+    key = (str(case), points_f.stat().st_mtime, faces_f.stat().st_mtime)
+    with _CACHE_LOCK:
+        if key in _CACHE:
+            return _CACHE[key]
+
+    points = _read_points(points_f)
+    faces = _read_int_list(faces_f)
+    owner = _read_label_list(owner_f)
+    neighbour = _read_label_list(neigh_f)
+
+    n_faces = owner.size
+    face_sizes = np.zeros(n_faces, dtype=np.int64)
+    pos = 0
+    for i in range(n_faces):
+        n = int(faces[pos])
+        face_sizes[i] = n
+        pos += n + 1
+    max_pts = int(face_sizes.max()) if n_faces else 3
+
+    # face point indices padded with the first point (degenerate → zero area)
+    fpts = np.zeros((n_faces, max_pts), dtype=np.int64)
+    valid = np.zeros((n_faces, max_pts), dtype=bool)
+    pos = 0
+    for i in range(n_faces):
+        n = int(faces[pos])
+        idx = faces[pos + 1: pos + 1 + n]
+        fpts[i, :n] = idx
+        valid[i, :n] = True
+        fpts[i, n:] = idx[0]
+        pos += n + 1
+
+    P = points[fpts]                                   # (nF, maxPts, 3)
+    Cf = P.mean(axis=1)
+    # Newell area vector
+    Pn = points[np.roll(fpts, -1, axis=1)]             # next point (wraps to the first)
+    cross = np.cross(P, Pn)
+    A = 0.5 * cross.sum(axis=1)
+
+    n_cells = int(max(owner.max(), neighbour.max() if neighbour.size else 0)) + 1
+    vol = np.zeros(n_cells)
+    csum = np.zeros((n_cells, 3))
+    # fan triangulation for volume/centroid (relative to origin)
+    tri_v = np.zeros(n_faces)
+    tri_c = np.zeros((n_faces, 3))
+    p0 = P[:, 0, :]
+    for k in range(1, max_pts - 1):
+        p1, p2 = P[:, k, :], P[:, k + 1, :]
+        dv = np.einsum("ij,ij->i", p0, np.cross(p1, p2)) / 6.0
+        tri_v += dv
+        tri_c += dv[:, None] * (p0 + p1 + p2) / 4.0
+    vol_f = tri_v
+    cen_f = np.divide(tri_c, tri_v[:, None], out=Cf.copy(), where=tri_v[:, None] != 0)
+
+    np.add.at(vol, owner, vol_f)
+    np.add.at(csum, owner, vol_f[:, None] * cen_f)
+    if neighbour.size:
+        # internal faces come first: owner face i is neighbour face i
+        nb = neighbour.astype(np.int64).ravel()
+        k = nb.size
+        np.add.at(vol, nb, -vol_f[:k])
+        np.add.at(csum, nb, -vol_f[:k, None] * cen_f[:k])
+    vol = np.abs(vol)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        centres = np.divide(csum, vol[:, None], out=np.zeros_like(csum), where=vol[:, None] > 0)
+
+    # boundary patches (name, startFace, nFaces)
+    patches = []
+    bf = mesh_dir / "boundary"
+    if bf.exists():
+        text = bf.read_text(errors="replace")
+        for m in re.finditer(r"^\s*([A-Za-z0-9_.\-]+)\s*\n?\s*\{\s*([^}]*)\}", text, re.M | re.S):
+            name, body = m.group(1), m.group(2)
+            if name == "FoamFile":
+                continue
+            sf = re.search(r"startFace\s+(\d+)\s*;", body)
+            nf = re.search(r"nFaces\s+(\d+)\s*;", body)
+            typ = re.search(r"type\s+([A-Za-z]+)\s*;", body)
+            if sf and nf:
+                patches.append({"name": name, "startFace": int(sf.group(1)),
+                                "nFaces": int(nf.group(1)),
+                                "type": typ.group(1) if typ else "patch"})
+
+    mesh = {
+        "points": points, "faces": faces, "owner": owner, "neighbour": neighbour,
+        "faceCentres": Cf, "faceAreas": A, "cellCentres": centres, "cellVolumes": vol,
+        "nCells": n_cells, "nFaces": n_faces, "nPoints": points.shape[0],
+        "nInternalFaces": int(neighbour.size), "patches": patches,
+        "bounds": (points.min(axis=0), points.max(axis=0)),
+    }
+    with _CACHE_LOCK:
+        if len(_CACHE) > MAX_CACHE:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[key] = mesh
+    return mesh
+
+
+# --------------------------------------------------------------------------
+# fields
+# --------------------------------------------------------------------------
+FIELD_RE = re.compile(
+    r"internalField\s+(?P<kind>uniform|nonuniform)\s+"
+    r"(?:List<(?P<type>[A-Za-z]+)>\s*(?P<count>\d+)\s*)?",
+    re.M | re.S)
+
+
+def read_field(case: Path, name: str, time: float | None = None) -> dict:
+    """Return {'values': ndarray(nCells[, 3]), 'components': [...], 'type': ...}."""
+    times = _time_dirs(case)
+    if not times:
+        raise FileNotFoundError("case has no time directories")
+    t = time if time is not None else times[-1]
+    path = case / f"{t:g}" / name
+    if not path.exists():
+        # try exact name match (times can be written as 0.1 vs 1e-01)
+        for d in case.iterdir():
+            if d.is_dir() and d.name not in ("constant", "system"):
+                if (d / name).exists():
+                    path = d / name
+                    break
+    if not path.exists():
+        raise FileNotFoundError(f"{name} not found at time {t}")
+
+    text = path.read_text(errors="replace")
+    m = FIELD_RE.search(text)
+    if not m:
+        raise ValueError(f"cannot parse internalField of {name}")
+    kind = m.group("kind")
+    ftype = m.group("type") or ""
+    start = m.end()
+    is_vector = "vector" in ftype.lower() or "tensor" in ftype.lower() or "symm" in ftype.lower()
+
+    if kind == "uniform":
+        body = text[start: text.find(";", start)]
+        vals = np.fromstring(body.replace("(", " ").replace(")", " "), sep=" ")
+        if is_vector and vals.size >= 3:
+            comps = [vals[i] for i in range(3)]
+            return {"uniform": True, "type": ftype, "components": comps}
+        return {"uniform": True, "type": ftype, "components": [float(vals[0]) if vals.size else 0.0]}
+
+    open_paren = text.find("(", start)
+    close_paren = text.rfind(")", 0, text.find("boundaryField", open_paren))
+    if open_paren < 0 or close_paren < 0:
+        raise ValueError(f"malformed nonuniform list in {name}")
+    body = text[open_paren + 1: close_paren]
+    clean = body.replace("(", " ").replace(")", " ").replace("\n", " ")
+    arr = np.fromstring(clean, sep=" ", dtype=np.float64)
+    if is_vector:
+        n = arr.size // 3
+        arr = arr[: n * 3].reshape(n, 3)
+    else:
+        arr = arr.reshape(-1)
+    return {"uniform": False, "type": ftype, "values": arr,
+            "components": ["x", "y", "z"] if is_vector else ["scalar"]}
+
+
+def _time_dirs(case: Path) -> list[float]:
+    out = []
+    for child in case.iterdir():
+        if child.is_dir():
+            try:
+                out.append(float(child.name))
+            except ValueError:
+                pass
+    return sorted(out)
+
+
+# --------------------------------------------------------------------------
+# sampling / rendering
+# --------------------------------------------------------------------------
+def _project_axes(mesh: dict) -> tuple[int, int]:
+    """Pick the two axes that best describe a 2-D case (x-y by default)."""
+    lo, hi = mesh["bounds"]
+    ext = hi - lo
+    order = np.argsort(ext)[::-1]
+    return int(order[0]), int(order[1])
+
+
+class Sampler:
+    """Nearest-cell sampler, cached per mesh."""
+
+    def __init__(self, mesh: dict):
+        self.mesh = mesh
+        self.ax, self.ay = _project_axes(mesh)
+        self.centres = mesh["cellCentres"][:, [self.ax, self.ay]]
+        self.tree = cKDTree(self.centres) if HAVE_SCIPY else None
+
+    def nearest(self, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+        pts = np.column_stack([xs.ravel(), ys.ravel()])
+        if self.tree is not None:
+            _, idx = self.tree.query(pts)
+        else:  # brute force (fine for small grid previews)
+            d2 = ((pts[:, None, :] - self.centres[None, :, :]) ** 2).sum(-1)
+            idx = d2.argmin(axis=1)
+        return idx.reshape(xs.shape)
+
+
+def render_field(case: Path, name: str, time: float | None = None,
+                 component: str = "mag", out_dir: Path | None = None,
+                 width: int = 900, height: int = 640) -> dict:
+    """Render one field component to a PNG and return its metadata."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    mesh = load_mesh(case)
+    field = read_field(case, name, time)
+    vals = field.get("values", None)
+    if vals is None or field.get("uniform"):
+        # A time folder whose field is boundary-only (e.g. the initial condition of a
+        # case that starts from a uniformField) has no per-cell data.  Rather than
+        # inventing a picture, fall back to the newest time that does have data.
+        if time is not None:
+            for alt in reversed(_time_dirs(case)):
+                if alt >= time:
+                    continue
+                try:
+                    alt_field = read_field(case, name, alt)
+                except Exception:
+                    continue
+                if alt_field.get("values") is not None and not alt_field.get("uniform"):
+                    return render_field(case, name, alt, component=component,
+                                        out_dir=out_dir, width=width, height=height)
+        v = float(field["components"][0])
+        data = np.full((10, 10), v)
+        mesh_center = mesh["cellCentres"]
+        comp = "uniform"
+    else:
+        if vals.ndim == 2:  # vector
+            comp_map = {
+                "x": vals[:, 0], "y": vals[:, 1], "z": vals[:, 2],
+                "mag": np.sqrt((vals ** 2).sum(axis=1)),
+            }
+            data_vals = comp_map.get(component, comp_map["mag"])
+            comp = component if component in comp_map else "mag"
+        else:
+            data_vals = vals
+            comp = "scalar"
+        sampler = Sampler(mesh)
+        ax, ay = sampler.ax, sampler.ay
+        lo, hi = mesh["bounds"]
+        pad = 0.02 * max(hi - lo)
+        xs = np.linspace(lo[ax] - pad, hi[ax] + pad, width)
+        ys = np.linspace(lo[ay] - pad, hi[ay] + pad, height)
+        X, Y = np.meshgrid(xs, ys)
+        idx = sampler.nearest(X, Y)
+        data = data_vals[idx]
+
+    cmap = "coolwarm" if name.startswith("p") else "viridis"
+    out_dir = out_dir or (C.WORKSPACE / "renders")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tag = f"{case.name}_{name}_{comp}_{(time if time is not None else _time_dirs(case)[-1]):g}"
+    out = out_dir / (re.sub(r"[^A-Za-z0-9_.\-]", "_", tag) + ".png")
+
+    fig, axp = plt.subplots(figsize=(width / 130, height / 130), dpi=110)
+    if data.size and np.nanmax(data) != np.nanmin(data):
+        im = axp.imshow(data, origin="lower", cmap=cmap, aspect="equal")
+    else:
+        im = axp.imshow(data, origin="lower", cmap=cmap, aspect="equal")
+    fig.colorbar(im, ax=axp, shrink=0.85).set_label(f"{name} ({comp})")
+    _unused_cb = None
+    axp.set_title(f"{case.name} · {name} [{comp}] · t = {(time if time is not None else _time_dirs(case)[-1]):g}",
+                  fontsize=10)
+    axp.set_xticks([])
+    axp.set_yticks([])
+    b = mesh["bounds"][0], mesh["bounds"][1]
+    axp.set_xlabel(f"cells: {mesh['nCells']}", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out)
+    plt.close(fig)
+    return {
+        "file": str(out), "url": f"/api/file?path={out}",
+        "field": name, "component": comp, "time": time,
+        "min": float(np.nanmin(data)) if data.size else 0.0,
+        "max": float(np.nanmax(data)) if data.size else 0.0,
+        "cells": mesh["nCells"],
+    }
+
+
+def vector_samples(case: Path, time: float | None = None, stride: int = 1) -> dict:
+    """Cells + velocity vectors, for the in-browser quiver/streamline view."""
+    mesh = load_mesh(case)
+    try:
+        U = read_field(case, "U", time)
+    except FileNotFoundError:
+        return {"cells": [], "vectors": []}
+    vals = U.get("values")
+    if vals is None:
+        return {"cells": [], "vectors": []}
+    c = mesh["cellCentres"]
+    idx = np.arange(0, mesh["nCells"], max(1, stride))
+    return {
+        "cells": c[idx].tolist(),
+        "vectors": vals[idx].tolist(),
+        "nCells": mesh["nCells"],
+        "time": time,
+    }
