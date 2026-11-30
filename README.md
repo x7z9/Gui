@@ -40,6 +40,7 @@ every page (`Ctrl+``), backed by a real pty, so you can type `foamRun`, `ls`,
 | Home — five readiness cards | ![Home](docs/screenshots/home.png) |
 | Solver — live residuals and log | ![Solver](docs/screenshots/solver.png) |
 | Post-process — fields and report | ![Post-process](docs/screenshots/post.png) |
+| The same page in dark mode | ![Dark theme](docs/screenshots/post-dark.png) |
 
 ---
 
