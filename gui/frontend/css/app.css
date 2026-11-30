@@ -78,19 +78,19 @@ a { color: var(--accent); }
   color: var(--ink-2); cursor: pointer; white-space: nowrap; font-weight: 550;
   display: flex; align-items: center; gap: 6px; font-size: 13px; flex: 0 1 auto;
 }
-@media (max-width: 1500px) {
-  .tab { padding: 8px 8px; font-size: 12.5px; gap: 5px; }
-  .tab span { font-size: 14px; }
-  .topbar { gap: 10px; padding: 10px 12px; }
+@media (max-width: 1560px) {
+  /* Nine pages must always be reachable. Below this width the labels are hidden
+     and the emoji become the buttons (each has a title + aria-label). */
+  .tab { padding: 9px 11px; gap: 0; }
+  .tab .tab-label { display: none; }
+  .tab span { font-size: 17px; }
+  .topbar { gap: 12px; padding: 10px 14px; }
   .brand-sub { display: none; }
 }
-@media (max-width: 1180px) {
-  .tab { padding: 8px 6px; }
-  .tab .tab-label { display: none; }      /* icon only */
+@media (max-width: 1100px) {
+  .tab { padding: 8px 8px; }
+  .brand-name { display: none; }
 }
-.tab span { font-size: 15px; }
-.tab:hover { background: var(--panel-2); color: var(--ink); }
-.tab.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 
 .status-cluster { display: flex; align-items: center; gap: 8px; }
 .pill {
