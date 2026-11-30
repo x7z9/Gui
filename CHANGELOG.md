@@ -63,6 +63,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an optional Authenticode certificate through `FOAMFLOW_WIN_CERT_BASE64` /
   `FOAMFLOW_WIN_CERT_PASSWORD`: with the secrets set, the exe, the MSI and the zip are
   signed with `signtool` and a DigiCert timestamp; unset, the build is unchanged.
+- **Windows says "unrecognized app" and that is expected.** The exe and the MSI are
+  unsigned, so SmartScreen reports an unrecognized publisher — the same dialog a newly
+  signed publisher gets until its certificate earns reputation. `RELEASE_NOTES.md` and
+  `docs/PACKAGING.md` now give the exact steps (verify with `certutil`, `Unblock-File`,
+  *More info* → *Run anyway*) and what to do when a machine policy blocks it. The exe
+  also gains a version resource (product, version, company) generated from
+  `version.py`, a failed signature now fails the build instead of shipping an unsigned
+  file, and the zip is no longer "signed" — a zip has nothing to sign.
 - **The release notes named a file that never existed.** The Windows zip is built as
   `foamflow-studio-2.0.3-win64.zip` but the notes offered
   `FoamFlow-Studio-2.0.3-windows-x64.zip`. The notes are corrected and
