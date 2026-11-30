@@ -109,6 +109,7 @@ v14 is compiled from the vendored sources on the **Install** page, or an existin
 | the normal case (Debian/Ubuntu) | `foamflow-studio_<v>_all.deb` | `sudo apt install ./foamflow-studio_<v>_all.deb` then start **FoamFlow Studio** from the menu |
 | no root | `foamflow-studio-<v>.tar.gz` | `tar xzf … && ./foamflow-studio-<v>/install.sh` → `~/.local/bin/foamflow` |
 | one file, any distro | `FoamFlow-Studio-<v>-x86_64.AppImage` | `chmod +x …AppImage && ./…AppImage` |
+| the same, without the AppImage tool | `FoamFlow-Studio-<v>-x86_64.AppDir.tar.gz` | `tar xf … && ./FoamFlow-Studio-<v>-x86_64.AppDir/AppRun` |
 | Python users / servers | `foamflow_studio-<v>-py3-none-any.whl` | `pip install foamflow-studio[full]` then `foamflow` |
 
 The `.deb` pulls `python3` and `python3-venv`; the scientific extras
