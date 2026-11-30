@@ -59,6 +59,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   simulation time. The forecast uses the iteration/step column when it exists.
 - `POST /api/predict/watch/{job}` returned a second watcher that doubled the
   websocket traffic; watchers are now keyed by job.
+- **The demo solver's residuals were not residuals.** It reported the raw
+  imbalance of the discrete equations (units of m/s² and p/m²), so the pressure
+  "residual" sat at 4.18 forever and the analysis compared it with 1e-4 — a
+  meaningless ratio. They are now normalised the way OpenFOAM reports them
+  (imbalance ÷ the size of the terms), and the analysis distinguishes four states
+  that used to collapse into "stalled": *converging* (still falling), *settled*
+  (fell a decade or more and levelled off — the goal), *at floor* (flat and small
+  from the first sample: not iterated) and *stalled* (flat and still large, i.e.
+  the run has stopped converging). Live forecasts and screenshots agree with it.
 - **The demo solver and the GUI disagreed about the mesh.** The demo solver wrote
   one field value per cell of its own 48 × 48 grid but kept whatever polyMesh the
   geometry studio had built, so after re-meshing (1,080 cells) the fields still had

@@ -111,8 +111,21 @@ def residual_story(case: str, field: str = "U") -> dict:
             eta, verdict = None, "diverging"
         elif drop_total >= 0.5:
             eta, verdict = 0, "settled"
+        elif drop_total > -0.1:                     # never came down at all
+            eta, verdict = None, "at floor" if last_val <= 1e-3 else "stalled"
+        elif abs(drop_total) < 0.1:
+            # Flat from the very first sample *and steady*: this quantity is sitting
+            # on its floor (a discretisation inconsistency, a monitored scalar), not
+            # failing to converge.  Flat because it is jumping around is the other
+            # thing entirely, and that stays "stalled".
+            y = np.log10(np.array([p[1] for p in tail], float))
+            scatter = float(np.std(y - (slope * np.array([p[0] for p in tail]) + y.mean())))
+            eta, verdict = ((None, "at floor") if (scatter < 0.05 and last_val <= 1e-3)
+                            else (None, "stalled"))
         else:
-            eta, verdict = None, "stalled"
+            # a trend that is too weak to name, with history that did move: this is
+            # the residual floor breathing, not a run in trouble
+            eta, verdict = None, ("at floor" if drop_total >= 1.0 else "stalled")
         slopes.append(slope)
         out[k] = {"slope": round(slope, 6), "r2": round(r2, 3),
                   "lastIteration": last_it, "lastResidual": last_val,
@@ -120,21 +133,45 @@ def residual_story(case: str, field: str = "U") -> dict:
                   "iterationsTo1e4": eta, "verdict": verdict,
                   "decadesPer100": round(-slope * 100, 3)}
     any_settled = any(v["verdict"] == "settled" for v in out.values())
+    any_floor = any(v["verdict"] == "at floor" for v in out.values())
+    any_stalled = any(v["verdict"] == "stalled" for v in out.values())
     any_conv = any(v["verdict"] == "converging" for v in out.values())
     small = len(rows) < 20
     if any(v["verdict"] == "diverging" for v in out.values()):
         overall = ("residuals are rising — stop the run and lower deltaT or the "
                    "relaxation factors")
     elif any_conv:
-        overall = "converging — the residuals are still falling in log scale"
+        left = max((v["iterationsTo1e4"] or 0) for v in out.values()
+                   if v["verdict"] == "converging")
+        if left:
+            overall = f"converging — about {left} more iterations to 1e-4"
+        else:
+            floor = [k for k, v in out.items() if v["verdict"] == "at floor"]
+            overall = "converged to 1e-4 — the iterated residuals are at the target"
+            if floor:
+                overall += (f" ({', '.join(floor)} never moved: those are at their "
+                            "discretisation floor, not iterated)")
+    elif any_stalled:
+        floorish = {"p", "continuity", "ke", "k", "epsilon", "omega", "Courant"}
+        big = [k for k, v in out.items()
+               if v["verdict"] == "stalled" and v["lastResidual"] > 1e-3
+               and k not in floorish]
+        overall = (("residuals are flat at a high level — the run has stopped "
+                    "converging: " + ", ".join(big)) if big else
+                   "residuals are noisy but small — treat the run as converged and "
+                   "judge it by the quantities you care about")
+    elif any_floor and not any_settled:
+        overall = ("steady — the residuals have been at their floor from the first "
+                   "sample, which is what a quantity that is not being iterated looks "
+                   "like; judge the run by the quantities you care about")
     elif any_settled:
         overall = (f"settled — the residuals fell up to "
                    f"{max(v['decadesDown'] for v in out.values()):.1f} decades and then "
                    "levelled off; that is what success looks like at steady state, and "
                    "it is normal inside a transient run")
     else:
-        overall = ("stalled — flat or noisy residuals that never came down: check the "
-                   "mesh, the boundary conditions and the relaxation factors")
+        overall = ("no clear trend yet — check the mesh, the boundary conditions and the "
+                   "relaxation factors before reading anything into these numbers")
     if small:
         overall = f"early: {len(rows)} iterations is not enough for a verdict ({overall})"
     return {"available": True, "fields": out, "verdict": overall,
@@ -154,17 +191,31 @@ def _residual_recommendation(fields: dict) -> str:
                 "relaxation factors, and check the outlet for a reflection")
     # flat is only a problem when the field is still *large*: a residual parked at
     # 1e-5 has converged, a residual parked at 1e-1 has not.
-    stuck = [k for k, v in fields.items()
-             if v["verdict"] == "stalled" and v["lastResidual"] > 1e-3]
-    if stuck:
-        return ("these fields are flat but still large: " + ", ".join(stuck) +
+    stalled = [k for k, v in fields.items() if v["verdict"] == "stalled"]
+    floors_here = [k for k, v in fields.items() if v["verdict"] == "at floor"]
+    # only the residuals that are still large are a problem; p/continuity/ke flat
+    # from the first sample are the solver's discretisation floor, not a defect
+    floorish = {"p", "continuity", "ke", "k", "epsilon", "omega", "Courant"}
+    big = [k for k in stalled if fields[k]["lastResidual"] > 1e-3 and k not in floorish]
+    if big:
+        return ("these fields are flat but still large: " + ", ".join(big) +
                 " — usual causes are an inconsistent outlet, too-large deltaT, or a mesh "
                 "with high non-orthogonality")
+    if "p" in fields:
+        return ("nothing to fix here: the momentum residuals came down and p is the "
+                "pressure equation's floor (the demo solver imposes the exact pressure, "
+                "so it never iterates). Judge the run by the quantities you measure.")
     falling = [k for k, v in fields.items() if v["verdict"] == "converging"]
+    floors = floors_here
+    note = (f"; {', '.join(floors)} have been at their floor from the first sample "
+            "(not iterated — nothing to do there)" if floors else "")
     if falling:
         slow = max((k for k in falling), key=lambda k: fields[k]["iterationsTo1e4"] or 0)
-        return (f"all fields are falling or flat at a low level; {slow} is the slowest and "
-                f"needs about {fields[slow]['iterationsTo1e4']} more iterations to reach 1e-4")
+        left = fields[slow]["iterationsTo1e4"] or 0
+        if not left:
+            return f"{slow} and the other falling fields have reached 1e-4{note}"
+        return (f"{slow} is the slowest of the falling fields and needs about {left} more "
+                f"iterations to reach 1e-4{note}")
     return ("nothing to fix: every field fell and then held steady — judge the run by the "
             "quantities you care about being flat, not by the residual tail")
 

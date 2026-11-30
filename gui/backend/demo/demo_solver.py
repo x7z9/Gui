@@ -30,7 +30,8 @@ Discretised with second-order central differences, free-slip wall ghosts and a
 CFL-limited explicit time step. Because the exact solution is known, the solver
 reports *honest* numbers:
 
-* ``Ux``/``Uy`` residuals  – imbalance of the discrete momentum equations
+* ``Ux``/``Uy`` residuals  – imbalance of the discrete momentum equations,
+  normalised by the size of the terms (dimensionless, as OpenFOAM reports them)
 * ``p`` residual           – imbalance of the discrete pressure Poisson equation
 * ``continuity``           – max |∇·U|  (discrete divergence)
 * Courant number, kinetic energy, and the L2 error against the exact solution
@@ -160,8 +161,14 @@ class TaylorGreenSolver:
 
         # residuals: how badly the *discrete* equations are satisfied after the step
         fu2, fv2 = self.rhs(u_new, v_new, p)
-        res_u = max(float(np.max(np.abs(fu - fu2))), 1e-20)
-        res_v = max(float(np.max(np.abs(fv - fv2))), 1e-20)
+        # Normalised like OpenFOAM's residuals (|imbalance| / |term|), so the
+        # number is dimensionless and comparable with a real log.  Reporting raw
+        # imbalance gave units of m/s² — 4.18 is not a residual, and comparing it
+        # with 1e-4 was meaningless.
+        res_u = float(np.max(np.abs(fu - fu2))) / max(float(np.max(np.abs(fu))),
+                                                     float(np.max(np.abs(fu2))), 1e-20)
+        res_v = float(np.max(np.abs(fv - fv2))) / max(float(np.max(np.abs(fv))),
+                                                     float(np.max(np.abs(fv2))), 1e-20)
         # dimensionless continuity error: max|∇·U| · h / |U|max  (walls excluded)
         div_interior = self.divergence(u_new, v_new)[1:-1, :]
         h = min(self.dx, self.dy)
@@ -174,7 +181,9 @@ class TaylorGreenSolver:
         cu = -(u_new * self.ddx(u_new) + v_new * self.ddy(u_new, "mirror"))
         cv = -(u_new * self.ddx(v_new) + v_new * self.ddy(v_new, "odd"))
         target = -(self.ddx(cu) + self.ddy(cv, "mirror"))
-        res_p = max(float(np.max(np.abs(self.lap(p_new) - target))), 1e-20)
+        imbalance = float(np.max(np.abs(self.lap(p_new) - target)))
+        res_p = imbalance / max(float(np.max(np.abs(target))),
+                                float(np.max(np.abs(self.lap(p_new)))), 1e-20)
 
         self.u, self.v, self.p = u_new, v_new, p_new
         speed = np.hypot(u_new, v_new)
