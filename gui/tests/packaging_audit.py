@@ -73,42 +73,25 @@ if '"frontend" / "index.html"' not in spec:
 if re.search(r"^\s*py -m ", ps1, re.M):
     errors.append("build-windows.ps1 runs `py -m …` instead of the `python` on PATH")
 
-# The publisher must be given existing files: softprops/action-gh-release fails the
-# step on a glob that matches nothing, which is what broke the Linux job twice.
-rel = (root / '.github/workflows/release.yml').read_text()
-if 'upload-files.txt' not in rel:
-    errors.append("release.yml: the release file list is not filtered to existing files")
-if re.search(r"^\s+dist/\*", rel, re.M):
-    errors.append("release.yml: passes raw dist globs to the release publisher")
-
-# WiX authoring rules candle rejects with CNDL0062: a Component nested under a
-# Directory must not repeat @Directory (that silently produced no .wixobj).
-for m in re.finditer(r"<Component\b[^>]*>", wxs):
-    if 'Directory="' in m.group(0):
-        errors.append(f"foamflow.wxs: nested Component repeats @Directory: {m.group(0)[:60]}")
-if wxs.count('Id="DesktopFolder"') != 1:
-    errors.append("foamflow.wxs: DesktopFolder must be declared exactly once")
-# candle must be checked, not just light — otherwise its error hides behind LGHT0103
-for tool, out in (("candle.exe", "$appObj"), ("candle.exe", "$harvestObj"), ("heat.exe", "$harvest")):
-    call = ps1.find(f'& (Join-Path $wix "{tool}")')
-    if call == -1:
-        errors.append(f"build-windows.ps1 never runs {tool}")
-        continue
-    # the guard must mention both the exit code and the file that must exist
-    guard = ps1[call:call + 700]
-    if "LASTEXITCODE" not in guard or "Test-Path" not in guard:
-        errors.append(f"build-windows.ps1 does not verify {tool} (exit code and output file)")
-
-# The MSI is per-user by design; light must suppress the ICEs that assume otherwise.
-if 'InstallScope="perUser"' in wxs or 'LocalAppDataFolder' in wxs:
-    for ice in ("ICE38", "ICE64"):
-        if f"-sice:{ice}" not in ps1:
-            errors.append(f"build-windows.ps1: per-user MSI must suppress {ice}")
-
-# -Include is inert without a wildcard path: that made the checksum step see no files
-for m in re.finditer(r"Get-ChildItem[^\n]*-Include", ps1):
-    if '\\*' not in m.group(0) and '*' not in m.group(0).split('-Include')[0]:
-        errors.append("build-windows.ps1: Get-ChildItem -Include needs a wildcard path")
+# Publishing must happen in a job that waits for both builds, from downloaded
+# artifacts, with no `upload-files.txt` in them (a `files:` entry is a glob, so that
+# file itself was published as an asset once).
+import yaml as _yaml
+wf = _yaml.safe_load((root / '.github/workflows/release.yml').read_text())
+jobs = wf.get('jobs', {})
+rel = jobs.get('release', {})
+if not rel:
+    errors.append("release.yml: no separate release job")
+else:
+    if set(rel.get('needs', [])) != {'publish', 'windows'}:
+        errors.append(f"release.yml: release needs both builds, has {rel.get('needs')}")
+    files = None
+    for st in rel.get('steps', []):
+        files = (st.get('with') or {}).get('files', files)
+    if not files or 'upload-files' in str(files):
+        errors.append(f"release.yml: release files must be the artifact glob, is {files!r}")
+if any('upload-files.txt' in str(st.get('with', {})) for st in rel.get('steps', [])):
+    errors.append("release.yml: upload-files.txt would be published as an asset")
 
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)

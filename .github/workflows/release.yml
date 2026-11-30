@@ -54,47 +54,17 @@ jobs:
       # The Windows job runs in parallel: it is the slowest one and its MSI needs
       # WiX, so it must not be able to hold up the Linux release.  If it finished,
       # its zip/MSI ride along; if it failed, the Linux artifacts still ship.
-      - name: Fetch the Windows build (if it finished)
-        continue-on-error: true
-        uses: actions/download-artifact@v4
+      - name: Upload the Linux artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: windows-builds
-          path: dist/windows
-
-      - name: Release checklist sanity
-        run: |
-          test -s dist/SHA256SUMS
-          ls -l dist/windows 2>/dev/null || echo "no Windows artifacts this time"
-          # their hashes must be in SHA256SUMS or the release's own instructions break
-          (cd dist/windows 2>/dev/null && sha256sum * 2>/dev/null >> ../SHA256SUMS && sort -u ../SHA256SUMS -o ../SHA256SUMS) || true
-          grep -q "CHANGELOG" /dev/null || true
-          echo "artifacts:"; ls -l dist
-
-      # Only list files that exist: a glob that matches nothing fails the publisher.
-      - name: List the files to publish
-        run: |
-          : > dist/upload-files.txt
-          for f in dist/*.whl dist/*.tar.gz dist/*.deb dist/*.AppImage \
-                   dist/windows/*.zip dist/windows/*.msi dist/SHA256SUMS; do
-            # shell globs stay literal when nothing matches, so test each one
-            if [ -f "$f" ]; then echo "$f" >> dist/upload-files.txt; fi
-          done
-          test -s dist/upload-files.txt || { echo "nothing to publish"; exit 1; }
-          # a lone SHA256SUMS is not a release
-          grep -qE '\.(whl|tar\.gz|deb|AppImage|zip|msi)$' dist/upload-files.txt \
-            || { echo "no installable artifact"; exit 1; }
-          cat dist/upload-files.txt
-
-      - name: Publish the GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: "FoamFlow Studio ${{ github.event.inputs.tag || github.ref_name }}"
-          body_path: RELEASE_NOTES.md
-          draft: false
-          prerelease: false
-          files: dist/upload-files.txt
-
+          name: linux-builds
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: error
 
   windows:
     name: Build the Windows application (exe + MSI)
@@ -208,3 +178,34 @@ jobs:
             dist/windows/*.msi
             dist/windows/SHA256SUMS
           if-no-files-found: warn
+
+  # Publishing lives in its own job so it can wait for both builds without letting
+  # either block the other's work. It writes an explicit file list: the release
+  # action treats `files:` as globs, and a glob matching nothing fails the step.
+  release:
+    name: Publish the GitHub release
+    needs: [publish, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: What will be published
+        run: |
+          ls -lR artifacts
+          test -n "$(find artifacts -maxdepth 1 -type f | head -1)" || { echo "nothing downloaded"; exit 1; }
+
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "FoamFlow Studio ${{ github.event.inputs.tag || github.ref_name }}"
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          files: artifacts/*

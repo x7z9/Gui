@@ -55,6 +55,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `softprops/action-gh-release` fails the step outright in that case. The file list
   is now built from the artifacts that actually exist, with a guard that refuses to
   publish a release containing only `SHA256SUMS`.
+- **The Windows installers were built and then dropped.** The Linux job published the
+  release while the Windows job was still freezing and had nothing of its own to
+  attach, so the zip and MSI never made it onto the release; the Linux publisher also
+  lists `files:` as globs, so its own `upload-files.txt` was uploaded as an asset.
+  Publishing is now a third job that waits for both builds and uploads the downloaded
+  artifacts, and both build jobs do one thing each.
 - **The frozen Windows app answered 500s.** `subprocess.run(text=True)` and 24
   `Path.read_text()` calls decoded with the machine's code page, so on Windows the
   first non-ASCII byte from `git`/`bash` raised `UnicodeDecodeError` and `/api/version`
