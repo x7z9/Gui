@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FoamFlow Studio — OpenFOAM v14</title>
+<meta name="description" content="A guided, real-time workbench for OpenFOAM v14: install, case, mesh, solve, post-process, automate and predict — with a live terminal and charts.">
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌊</text></svg>">
+</head>
+<body>
+
+<!-- ================= top bar ================= -->
+<header class="topbar">
+  <div class="brand" data-nav="home" title="Home">
+    <div class="brand-mark">FF</div>
+    <div>
+      <div class="brand-name">FoamFlow Studio</div>
+      <div class="brand-sub">OpenFOAM v14 · guided workbench</div>
+    </div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab" data-nav="home"><span>🏠</span>Home</button>
+    <button class="tab" data-nav="install"><span>🧰</span>Install</button>
+    <button class="tab" data-nav="pre"><span>🧩</span>Pre-process</button>
+    <button class="tab" data-nav="solver"><span>🚀</span>Solver</button>
+    <button class="tab" data-nav="post"><span>📊</span>Post-process</button>
+    <button class="tab" data-nav="auto"><span>🐍</span>Automation</button>
+    <button class="tab" data-nav="ml"><span>🤖</span>Predict</button>
+    <button class="tab" data-nav="learn"><span>🎓</span>Learn</button>
+    <button class="tab" data-nav="tools"><span>🔧</span>Tools</button>
+  </nav>
+
+  <div class="status-cluster">
+    <span class="pill" id="pill-run" title="Current job">idle</span>
+    <span class="pill ghost" id="pill-of" title="OpenFOAM availability">OpenFOAM …</span>
+    <button class="icon-btn" id="btn-theme" title="Toggle light / dark">◐</button>
+  </div>
+</header>
+
+<!-- ================= page area ================= -->
+<main id="view" class="view"></main>
+
+<!-- ================= terminal dock ================= -->
+<section class="dock" id="dock" data-collapsed="false">
+  <div class="dock-head">
+    <button class="dock-toggle" id="dock-toggle" title="Collapse / expand">▾</button>
+    <span class="dock-title">Terminal</span>
+    <span class="dock-tabs" id="dock-tabs"></span>
+    <span class="spacer"></span>
+    <span class="dock-hint" id="dock-hint">real shell · type commands while the solver runs</span>
+    <button class="btn tiny" id="dock-new">+ shell</button>
+    <button class="btn tiny ghost" id="dock-ctrlc" title="Send Ctrl-C">^C</button>
+    <button class="btn tiny ghost" id="dock-clear" title="Clear screen">clear</button>
+  </div>
+  <div class="dock-body">
+    <pre class="term" id="term" tabindex="0" aria-label="Terminal"></pre>
+    <form class="term-input" id="term-form" autocomplete="off">
+      <span class="prompt">$</span>
+      <input id="term-line" placeholder="Type a command and press Enter (e.g. ls, foamRun -help, cat system/controlDict)" spellcheck="false">
+      <button class="btn tiny" type="submit">run</button>
+    </form>
+  </div>
+</section>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><h3 id="modal-title"></h3><button class="icon-btn" id="modal-close">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

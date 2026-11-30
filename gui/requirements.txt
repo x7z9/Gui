@@ -1,0 +1,10 @@
+# FoamFlow Studio — Python dependencies
+# Core web server
+fastapi>=0.110
+uvicorn[standard]>=0.27
+# Scientific stack used by post-processing, plotting and the ML predictor
+numpy>=1.24
+scipy>=1.10          # optional: faster sparse solves in post-processing
+matplotlib>=3.7      # PNG plots / reports
+pandas>=2.0          # CSV tables
+scikit-learn>=1.3    # optional: richer ML models (graceful fallback to numpy ridge/kNN)

@@ -1,0 +1,11 @@
+# GUI runtime / build artefacts
+gui/workspace/
+renders/
+gui/.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+node_modules/
+.DS_Store
+gui/frontend/.vite/
