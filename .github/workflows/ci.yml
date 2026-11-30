@@ -127,3 +127,50 @@ jobs:
             dist/*.AppImage
             dist/SHA256SUMS
           if-no-files-found: warn
+
+  screenshots:
+    name: README screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: |
+          python -m pip install fastapi "uvicorn[standard]" numpy pandas matplotlib
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Serve and shoot
+        run: |
+          nohup python -m uvicorn gui.backend.server:app --host 127.0.0.1 --port 8000 > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/api/health && break || sleep 1; done
+          # a finished demo run and a post-processed case make the pages look real
+          curl -s -X POST http://127.0.0.1:8000/api/cases -H 'Content-Type: application/json' \
+            -d '{"kind":"preview","name":"screenshotCase"}' > /dev/null
+          curl -s -X POST http://127.0.0.1:8000/api/run/start -H 'Content-Type: application/json' \
+            -d '{"case":"screenshotCase","demo":true}' > /dev/null
+          sleep 25
+          node gui/tests/screenshots.mjs http://127.0.0.1:8000
+      - name: Commit refreshed screenshots
+        run: |
+          if [ -n "$(git status --porcelain docs/screenshots)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add docs/screenshots
+            git commit -m "docs: refresh screenshots from CI"
+            git push
+          else
+            echo "screenshots unchanged"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: docs/screenshots
+          if-no-files-found: warn

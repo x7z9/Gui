@@ -33,6 +33,16 @@ every page (`Ctrl+``), backed by a real pty, so you can type `foamRun`, `ls`,
 
 ---
 
+## Screenshots
+
+| | |
+|---|---|
+| Home — five readiness cards | ![Home](docs/screenshots/home.png) |
+| Solver — live residuals and log | ![Solver](docs/screenshots/solver.png) |
+| Post-process — fields and report | ![Post-process](docs/screenshots/post.png) |
+
+---
+
 ## Quick start
 
 ```bash
