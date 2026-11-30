@@ -58,7 +58,7 @@ function Sign-File([string]$path) {
   & signtool.exe sign /fd SHA256 /f $sign /p $env:FOAMFLOW_WIN_CERT_PASSWORD `
       /tr http://timestamp.digicert.com /td SHA256 $path
   if ($LASTEXITCODE -ne 0) {
-    Write-Warning "signtool failed on $path ($LASTEXITCODE) — shipping it unsigned"
+    throw "signtool failed on $(Split-Path -Leaf $path) ($LASTEXITCODE) — refusing to ship it unsigned"
   } else {
     Write-Host "signed $(Split-Path -Leaf $path)"
   }
@@ -72,8 +72,7 @@ Sign-File (Join-Path $app "FoamFlow Studio.exe")
 $zip = [System.IO.Path]::GetFullPath((Join-Path $out "foamflow-studio-$version-win64.zip"))
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "$app/*" -DestinationPath $zip
-Sign-File $zip
-Write-Host "zip  -> $zip"
+Write-Host "zip  -> $zip (a zip cannot carry a signature; the exe inside is signed)"
 
 $wix = $env:WIXBIN
 if (-not $wix) {
@@ -119,6 +118,14 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
     }
     if (-not (Test-Path $msiFull)) { throw "light.exe reported success but $msiFull is missing" }
     Sign-File $msiFull
+    if ($sign) {
+      # prove it: get-AuthenticodeSignature must see a valid signer on both files
+      foreach ($f in @((Join-Path $app "FoamFlow Studio.exe"), $msiFull)) {
+        $sig = Get-AuthenticodeSignature $f
+        Write-Host ("signature {0}: {1} ({2})" -f (Split-Path -Leaf $f), $sig.Status, $sig.SignerCertificate.Subject)
+        if ($sig.Status -ne 'Valid') { throw "signature check failed for $f: $($sig.Status)" }
+      }
+    }
     Write-Host "msi  -> $msiFull"
   } finally { Pop-Location }
 } else {

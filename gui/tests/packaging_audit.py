@@ -127,6 +127,20 @@ for f in ('RELEASE_NOTES.md', 'docs/PACKAGING.md'):
     if 'SmartScreen' not in (root / f).read_text():
         errors.append(f"{f} does not explain the Windows SmartScreen warning")
 
+# Signing: a configured certificate must never silently ship an unsigned file, and a
+# zip is not signable at all.
+if re.search(r"signtool failed[^\n]*Write-Warning", ps1):
+    errors.append("build-windows.ps1: a failed signature is only a warning")
+if re.search(r"Sign-File \$zip", ps1):
+    errors.append("build-windows.ps1: signs the .zip (not a PE file — nothing to sign)")
+if 'Get-AuthenticodeSignature' not in ps1:
+    errors.append("build-windows.ps1: does not verify the signature it applied")
+# The exe should carry version metadata: an anonymous binary is what makes the
+# SmartScreen dialog so alarming.
+spec_txt = (root / 'gui/packaging/windows/foamflow-win.spec').read_text()
+if 'version=' not in spec_txt or 'VSVersionInfo' not in spec_txt:
+    errors.append("foamflow-win.spec: no file version resource for the exe")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
