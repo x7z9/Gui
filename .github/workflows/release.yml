@@ -120,9 +120,9 @@ jobs:
       - name: Prove the frozen app starts and serves the GUI
         shell: pwsh
         run: |
-          $exe = "dist/foamflow/foamflow.exe"
-          if (-not (Test-Path $exe)) { throw "foamflow.exe was not produced" }
-          $env:FOAMFLOW_WORKSPACE = "$env:RUNNER_TEMP\ff-workspace"
+          $exe = "dist/FoamFlow Studio/FoamFlow Studio.exe"
+          if (-not (Test-Path $exe)) { throw "FoamFlow Studio.exe was not produced" }
+          $env:FOAMGUI_WORKSPACE = "$env:RUNNER_TEMP\ff-workspace"
           $p = Start-Process $exe -ArgumentList "--serve","--port","8011" -PassThru -NoNewWindow
           $ok = $false
           foreach ($i in 1..90) {
