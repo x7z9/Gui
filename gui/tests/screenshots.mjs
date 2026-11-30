@@ -103,11 +103,17 @@ if (job) {
     await sleep(1000);
   }
 }
+// the demo solver writes its polyMesh and time directories a moment after start
+for (let i = 0; i < 60; i += 1) {
+  const r = await api(`/api/case/${CASE}`);
+  if (r?.data?.has_mesh && (r.data.times || []).length > 2) break;
+  await sleep(1000);
+}
 await view('post');
 // render a real field and build the timeline so the shot shows results, not buttons
 await press('#btn-load', 1200);
-await press('#btn-field', 2500);
-await press('#btn-timeline', 2000);
+await press('#btn-field', 6000);          // the renderer + image load on a slow CI box
+await press('#btn-timeline', 6000);
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
