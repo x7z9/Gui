@@ -27,7 +27,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# charts, CSV tables, plotting inside reports and the ML predictor
+# what `pip install foamflow-studio[full]` gives the desktop app: charts, field
+# maps (scipy accelerates the nearest-cell sampling) and the ML predictor
 full = [
   "numpy>=1.24",
   "scipy>=1.10",

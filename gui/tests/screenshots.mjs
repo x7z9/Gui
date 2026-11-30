@@ -147,6 +147,10 @@ if (await dpage.locator('#btn-field').count()) {
   await dpage.locator('#btn-field').first().click({ timeout: 5000 }).catch(() => {});
 }
 await waitForResults(dpage, '#field-wrap img');
+if (await dpage.locator('#btn-timeline').count()) {
+  await dpage.locator('#btn-timeline').first().click({ timeout: 5000 }).catch(() => {});
+}
+await waitForResults(dpage, '#time-wrap img');
 await dpage.waitForTimeout(800);
 await dpage.screenshot({ path: `${outDir}/post-dark.png` });
 written.push('post-dark.png');
