@@ -35,6 +35,15 @@ for v in sorted(set(re.findall(r'set "(\w+)=', bat))):
         continue
     if v not in read:
         errors.append(f"launcher sets {v}, config.py never reads it")
+# the release workflow must look for the same exe this spec produces
+rel = (root / '.github/workflows/release.yml').read_text()
+for path in re.findall(r'"dist/([^"]+\.exe)"', rel):
+    if f"{coll}/{exe}.exe" not in path:
+        errors.append(f"release.yml starts {path!r}, the build produces {coll}/{exe}.exe")
+for var in re.findall(r'\$env:(FOAM[A-Z_]+)', rel):
+    if var not in read:
+        errors.append(f"release.yml sets {var}, config.py never reads it")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
