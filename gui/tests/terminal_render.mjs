@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'gui');
+// tests/ -> gui/ , wherever the checkout is
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dom = new JSDOM(readFileSync(resolve(root, 'frontend/index.html'), 'utf8'), {
   url: 'http://127.0.0.1:8000/', pretendToBeVisual: true,
 });
