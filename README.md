@@ -39,7 +39,10 @@ every page (`Ctrl+``), backed by a real pty, so you can type `foamRun`, `ls`,
 |---|---|
 | Home — five readiness cards | ![Home](docs/screenshots/home.png) |
 | Solver — live residuals and log | ![Solver](docs/screenshots/solver.png) |
-| Post-process — residual plot, field map, frame strip | ![Post-process](docs/screenshots/post.png) |
+| Prepare — geometry studio, 3-D preview, auto mesh suggestions | ![Geometry](docs/screenshots/geometry.png) |
+| Post-process — residual plot, field map, frame strip, AI analysis | ![Post-process](docs/screenshots/post.png) |
+| Predict — model zoo: local models, Hugging Face/ONNX, missing-backend hints | ![Predict](docs/screenshots/predict.png) |
+| Tools — "this machine": platform, window, OpenFOAM, workspace, free disk | ![Tools](docs/screenshots/tools.png) |
 | The same page in dark mode | ![Dark theme](docs/screenshots/post-dark.png) |
 
 ---
@@ -102,16 +105,36 @@ gui/
 │   ├── simulate.py         foamRun / mpirun / utilities / reconstruction
 │   ├── post.py, dumps.py   field readers, PNG rendering, reports, datasets
 │   ├── ml.py, ml_data.py   models trained on your own run history
+│   ├── model_zoo.py        pretrained-model registry (local + Hugging Face/ONNX)
+│   ├── geometry.py         shapes, STL, voxel preview, mesh_plan, dictionaries
+│   ├── meshing.py          blockMesh/snappy writers + the built-in demo mesher
+│   ├── analysis.py         plain-language verdicts for residuals, mesh, forces
+│   ├── predict.py          live forecast, anomalies, surrogate, feature lookahead
 │   ├── tools.py            dependency + environment reporting
 │   └── demo/               the built-in Taylor–Green solver + polyMesh writer
 ├── frontend/               index.html, css/app.css, js/app.js, js/views/*.js
+├── packaging/              Linux build_release.py, windows/, macos/
 ├── automation/             postprocess.py, full_pipeline.py, sweep.py, watch_run.py
 └── workspace/              cases, runs, reports, datasets, models  (git-ignored)
 ```
 
+## Windows, macOS and Linux
+
+| System | Downloads | State |
+|---|---|---|
+| Linux x86-64 | `.deb`, `.tar.gz`, `.AppImage`, `.whl` | the reference platform: built and installed end-to-end in CI |
+| Windows 10/11 x64 | `…-windows-x64.zip` (portable exe) and `…-x64.msi` (per-user install) | built on a `windows-2022` runner; the frozen exe is started and must answer `/api/health` before the release job uploads it |
+| macOS 12+ | `FoamFlow-Studio-<v>.app.zip` and `.dmg` | built by `gui/packaging/macos/build-macos.sh`; unsigned bundle, first launch needs right-click → *Open* |
+
+Both Windows and macOS builds are **cross-built** and have not been installed on a
+physical desktop here — treat them as "starts and serves", not as signed
+installers. They ship the GUI, the demo solver and all post-processing. OpenFOAM
+itself has no native Windows build: on Windows the Tools page says so and points at
+WSL2, and the Install page offers the WSL command instead of a broken compile.
+
 ## Installing on Linux
 
-Every release ships four artifacts. They contain the GUI only (≈ 0.2 MB); OpenFOAM
+Every release ships four Linux artifacts. They contain the GUI only (≈ 0.2 MB); OpenFOAM
 v14 is compiled from the vendored sources on the **Install** page, or an existing
 `$FOAM_INST_DIR` installation is detected and used.
 
@@ -166,7 +189,7 @@ python3 gui/tests/test_release.py --all # installs each artifact and drives it e
 python3 gui/tests/security_audit.py     # CSRF, DNS rebinding, path escapes, floods
 python3 gui/check_frontend.py         # syntax, import/export and DOM-id consistency
 node    gui/smoke_frontend.mjs        # renders all nine pages in jsdom
-python3 gui/selftest.py               # 44 API checks: case → mesh → run → post → ML → terminal
+python3 gui/selftest.py               # 47 API checks: case → mesh → run → post → ML → terminal
 node    gui/smoke_ui.mjs              # clicks the real buttons and verifies the effect
 python3 gui/smoke_terminal.py         # proves the dock is a real shell (cd, export, Ctrl-C)
 ```

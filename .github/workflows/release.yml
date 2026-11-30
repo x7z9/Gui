@@ -51,11 +51,159 @@ jobs:
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppDir" \
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppImage"
 
-      - name: Release checklist sanity
+      # The Windows job runs in parallel: it is the slowest one and its MSI needs
+      # WiX, so it must not be able to hold up the Linux release.  If it finished,
+      # its zip/MSI ride along; if it failed, the Linux artifacts still ship.
+      - name: Upload the Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-builds
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  windows:
+    name: Build the Windows application (exe + MSI)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the build dependencies
         run: |
-          test -s dist/SHA256SUMS
-          grep -q "CHANGELOG" /dev/null || true
-          echo "artifacts:"; ls -l dist
+          python -m pip install --upgrade pip
+          pip install fastapi "uvicorn[standard]" numpy scipy pandas matplotlib scikit-learn pyinstaller
+
+      - name: Smoke-test the backend before freezing it
+        shell: pwsh
+        run: |
+          $p = Start-Process python -ArgumentList "-m","uvicorn","gui.backend.server:app","--host","127.0.0.1","--port","8010" -PassThru
+          $ok = $false
+          foreach ($i in 1..60) {
+            try { Invoke-RestMethod "http://127.0.0.1:8010/api/health" | Out-Null; $ok = $true; break }
+            catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $ok) { throw "the server did not come up on Windows" }
+          Invoke-RestMethod "http://127.0.0.1:8010/api/geometry/templates" | Out-Null
+          Stop-Process -Id $p.Id -Force
+
+      - name: Build the folder app, the zip and the MSI
+        shell: pwsh
+        run: |
+          try {
+            ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows *>&1 |
+              Tee-Object -FilePath dist/windows/build-windows.log
+            $code = $LASTEXITCODE
+            if ($code -ne 0) { throw "build-windows.ps1 exited $code" }
+          } catch {
+            $lines = Get-Content dist/windows/build-windows.log -ErrorAction SilentlyContinue |
+              Select-Object -Last 30
+            $tail = @($lines) -join " | "
+            $tail = $tail.Replace("%", "%25").Replace([char]13, " ").Replace([char]10, " ")
+            Write-Host "::error title=Windows build failed::$tail"
+            Write-Host "::error title=Windows build exception::$($_ -replace '\r?\n', ' | ')"
+            throw
+          }
+
+      - name: Keep the build log even when the build fails
+        if: always()
+        shell: pwsh
+        run: |
+          $log = "dist/windows/build-windows.log"
+          if (Test-Path $log) {
+            $tail = (Get-Content $log | Select-Object -Last 60) -join [Environment]::NewLine
+            "## Windows build log (tail)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            "``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            $tail | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+            "``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log
+          path: dist/windows/build-windows.log
+          if-no-files-found: warn
+
+      - name: Prove the frozen app starts and serves the GUI
+        shell: pwsh
+        run: |
+          try {
+          $exe = "dist/FoamFlow Studio/FoamFlow Studio.exe"
+          if (-not (Test-Path $exe)) { throw "FoamFlow Studio.exe was not produced" }
+          $env:FOAMGUI_WORKSPACE = "$env:RUNNER_TEMP\ff-workspace"
+          $outLog = "$env:RUNNER_TEMP\ff-out.log"
+          $errLog = "$env:RUNNER_TEMP\ff-err.log"
+          $p = Start-Process $exe -ArgumentList "--serve","--port","8011" -PassThru `
+                 -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+          $ok = $false
+          foreach ($i in 1..90) {
+            try {
+              $h = Invoke-RestMethod "http://127.0.0.1:8011/api/health"
+              $v = Invoke-RestMethod "http://127.0.0.1:8011/api/version"
+              if ($h.ok -and $v.ok) { $ok = $true; break }
+            } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $ok) {
+            $why = @()
+            foreach ($f in @($outLog, $errLog)) {
+              if (Test-Path $f) { $why += (Get-Content $f | Select-Object -Last 25) }
+            }
+            Write-Host ($why -join [Environment]::NewLine)
+            throw "the frozen app did not answer /api/health"
+          }
+          $page = Invoke-WebRequest "http://127.0.0.1:8011/" -UseBasicParsing
+          if ($page.Content -notmatch "FoamFlow") { throw "the frozen app served something odd" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "frozen app OK"
+          } catch {
+            Write-Host "::error title=Frozen app check::$($_ -replace '\r?\n', ' | ' -replace '%', '%25')"
+            throw
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: |
+            dist/windows/*.zip
+            dist/windows/*.msi
+            dist/windows/SHA256SUMS
+          if-no-files-found: warn
+
+  # Publishing lives in its own job so it can wait for both builds without letting
+  # either block the other's work. It writes an explicit file list: the release
+  # action treats `files:` as globs, and a glob matching nothing fails the step.
+  release:
+    name: Publish the GitHub release
+    needs: [publish, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Keep only what a user can install
+        run: |
+          cd artifacts
+          rm -f build-windows.log upload-files.txt
+          find . -maxdepth 1 -type f \
+               ! -name '*.whl' ! -name '*.tar.gz' ! -name '*.deb' ! -name '*.AppImage' \
+               ! -name '*.zip' ! -name '*.msi' ! -name 'SHA256SUMS' -delete
+          test -n "$(find . -maxdepth 1 -type f | head -1)" || { echo "nothing to publish"; exit 1; }
+          ls -l
 
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
@@ -65,10 +213,4 @@ jobs:
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
-          files: |
-            dist/*.whl
-            dist/*.tar.gz
-            dist/*.deb
-            dist/*.AppDir.tar.gz
-            dist/*.AppImage
-            dist/SHA256SUMS
+          files: artifacts/*

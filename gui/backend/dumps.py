@@ -63,7 +63,10 @@ MAX_CACHE = 12
 # --------------------------------------------------------------------------
 # mesh
 # --------------------------------------------------------------------------
-_LIST_START = re.compile(r"^\s*(\d+)\s*\n?\s*\(", re.M)
+# The list header is "<count>\n(" — and the banner comment has already been
+# stripped, so the first match is the real header.  Both an inline "N (" and the
+# usual two-line form must work.
+_LIST_START = re.compile(r"(?:^|\n)\s*(\d+)\s*\(\s*", re.M)
 
 
 def _split_numbers(body: str) -> str:
@@ -144,7 +147,11 @@ def load_mesh(case: Path) -> dict:
     cross = np.cross(P, Pn)
     A = 0.5 * cross.sum(axis=1)
 
-    n_cells = int(max(owner.max(), neighbour.max() if neighbour.size else 0)) + 1
+    # Cell count comes from the owner list: OpenFOAM writes every face's owner,
+    # while `neighbour` only covers internal faces.  Taking the max of both (as an
+    # earlier version did) is harmless for blockMesh output where the last cell
+    # owns a boundary face, but silently wrong for any other mesher.
+    n_cells = int(owner.max()) + 1 if owner.size else 0
     vol = np.zeros(n_cells)
     csum = np.zeros((n_cells, 3))
     # fan triangulation for volume/centroid (relative to origin)
@@ -284,6 +291,27 @@ def _project_axes(mesh: dict) -> tuple[int, int]:
     return int(order[0]), int(order[1])
 
 
+def _check_field_matches_mesh(name: str, data_vals, mesh: dict) -> None:
+    """Refuse to index a field written for a different mesh.
+
+    Re-meshing a case that already has results is a normal thing to do (that is
+    exactly what the geometry studio's blockMesh button does).  The old time
+    folders then hold fewer values than the new polyMesh has cells, and the
+    nearest-cell sampler would wander off the end of the array — which used to
+    surface as ``index 2304 is out of bounds for axis 0 with size 2304`` three
+    panels away from the cause.
+    """
+    n_cells = int(mesh.get("nCells", 0) or 0)
+    n_vals = int(np.asarray(data_vals).shape[0])
+    if n_cells and n_vals != n_cells:
+        raise ValueError(
+            f"{name} has {n_vals:,} values but the mesh has {n_cells:,} cells — "
+            "the mesh was rebuilt after this field was written, so the numbers no "
+            "longer line up. Re-run the solver on the new mesh, or read an older "
+            "time folder from before the re-mesh (checkMesh > blockMesh rewrites "
+            "the polyMesh, it does not touch the fields).")
+
+
 class Sampler:
     """Nearest-cell sampler, cached per mesh."""
 
@@ -324,6 +352,44 @@ class Sampler:
         return np.asarray(idx).reshape(xs.shape)
 
 
+def sample_field(case: Path, name: str, time: float | None = None,
+                 component: str = "mag", width: int = 220, height: int = 160) -> dict:
+    """The field as a small 2-D array — the input for upscaling and analyses.
+
+    Same path as ``render_field`` (mesh → nearest cell → grid) but returns the
+    numbers instead of a picture, so the AI analysis works on what is really in
+    the case rather than on the PNG.
+    """
+    _require_numpy()
+    mesh = load_mesh(case)
+    field = read_field(case, name, time)
+    vals = field.get("values")
+    if vals is None or field.get("uniform"):
+        raise ValueError(f"{name} has no per-cell values at this time "
+                         "(boundary-only field: pick a later time)")
+    if vals.ndim == 2:
+        comp = {"x": vals[:, 0], "y": vals[:, 1], "z": vals[:, 2],
+                "mag": np.sqrt((vals ** 2).sum(axis=1))}
+        data_vals = comp.get(component, comp["mag"])
+    else:
+        data_vals = vals
+    _check_field_matches_mesh(name, data_vals, mesh)
+    sampler = Sampler(mesh)
+    ax, ay = sampler.ax, sampler.ay
+    lo, hi = mesh["bounds"]
+    pad = 0.02 * max(hi - lo)
+    w = max(24, min(240, int(width)))
+    h = max(24, min(240, int(height)))
+    X, Y = np.meshgrid(np.linspace(lo[ax] - pad, hi[ax] + pad, w),
+                       np.linspace(lo[ay] - pad, hi[ay] + pad, h))
+    idx = sampler.nearest(X, Y)
+    data = data_vals[np.asarray(idx).ravel()].reshape(h, w)
+    return {"values": data, "width": w, "height": h,
+            "min": float(np.nanmin(data)), "max": float(np.nanmax(data)),
+            "mean": float(np.nanmean(data)), "cells": mesh["nCells"],
+            "axes": ["xyz"[ax], "xyz"[ay]]}
+
+
 def render_field(case: Path, name: str, time: float | None = None,
                  component: str = "mag", out_dir: Path | None = None,
                  width: int = 900, height: int = 640) -> dict:
@@ -356,6 +422,7 @@ def render_field(case: Path, name: str, time: float | None = None,
         mesh_center = mesh["cellCentres"]
         comp = "uniform"
     else:
+        _check_field_matches_mesh(name, vals, mesh)
         if vals.ndim == 2:  # vector
             comp_map = {
                 "x": vals[:, 0], "y": vals[:, 1], "z": vals[:, 2],

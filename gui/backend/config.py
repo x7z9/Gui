@@ -29,6 +29,11 @@ def _default_workspace() -> Path:
 
 
 # Where user cases / runs are written.  Kept outside git (see .gitignore).
+# Text from every child process is UTF-8: on Windows the default is the console code
+# page (cp1252), where one UTF-8 byte raises UnicodeDecodeError instead of returning a
+# result. errors="replace" keeps a stray byte from killing a request.
+SUBPROCESS_TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
 WORKSPACE = Path(os.environ.get("FOAMGUI_WORKSPACE", _default_workspace())).resolve()
 CASES_DIR = WORKSPACE / "cases"
 RUNS_DIR = WORKSPACE / "runs"

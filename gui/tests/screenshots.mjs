@@ -102,6 +102,14 @@ await shot('home');
 await view('pre');
 await shot('pre');
 await view('solver');                                // the job above is still running
+// The forecast strip is the point of this page, so wait until it has a verdict
+// instead of shooting a "waiting for residuals" placeholder into the README.
+for (let i = 0; i < 80; i += 1) {
+  const text = await page.locator('#fc-verdict').innerText().catch(() => '');
+  if (text && !/waiting|learning/i.test(text)) break;
+  await sleep(1000);
+}
+console.log('forecast:', (await page.locator('#fc-verdict').innerText().catch(() => '')).slice(0, 90));
 await shot('solver');
 await view('install');
 await shot('install');
@@ -123,14 +131,93 @@ for (let i = 0; i < 60; i += 1) {
   if (r?.data?.has_mesh && (r.data.times || []).length > 2) break;
   await sleep(1000);
 }
-await view('post');
+// ---- the geometry studio: a real preview, a real suggestion, a real mesh ----
+// On its OWN case. Re-meshing the case that already holds results is a legitimate
+// action, but then the fields no longer match the polyMesh — and this script must
+// not do that to the case whose results the rest of the gallery shows.
+const geoCase = `${CASE}Geo`;
+const geoList = (await api('/api/cases')).data || [];
+if (!geoList.some((c) => c.name === geoCase)) {
+  await api('/api/cases', { kind: 'preview', name: geoCase, description: 'geometry studio' });
+}
+await view('pre');
+await page.waitForTimeout(1200);
+await page.evaluate((name) => {
+  const pick = document.querySelector('#casepick');
+  if (!pick) return;
+  const opt = [...pick.options].find((o) => o.value === name);
+  if (opt) { pick.value = opt.value; pick.dispatchEvent(new Event('change', { bubbles: true })); }
+}, geoCase);
+await press('#btn-use', 2000);
+await press('#btn-geo-open', 1200);
+await press('#btn-geo-mesh', 0);
+for (let i = 0; i < 40; i += 1) {                  // wait for the preview bitmap
+  const has = await page.locator('#geo-preview').evaluate((el) => el.complete && el.naturalWidth > 100)
+    .catch(() => false);
+  if (has) break;
+  await sleep(500);
+}
+await page.waitForTimeout(800);
+if (!(await page.locator('#geo-preview').evaluate((el) => el.complete && el.naturalWidth > 100).catch(() => false))) {
+  console.error('geometry preview never rendered');
+  process.exitCode = 1;
+}
+// the studio is tall: frame the 3-D preview and the suggestion table together
+await page.evaluate(() => {
+  const sug = document.querySelector('#geo-suggest');
+  if (!sug) return;
+  const y = sug.getBoundingClientRect().top + window.scrollY - 470;
+  window.scrollTo(0, Math.max(0, y));
+});
+await page.waitForTimeout(600);
+await shot('geometry');
+
 // render a real field and build the timeline so the shot shows results, not buttons
+await view('post');
+// Post defaults to the first case in the workspace, which may be an unmeshed
+// folder from an earlier run — pick the case this script actually solved.
+await page.evaluate((name) => {
+  const sel = document.querySelector('#case');
+  if (!sel) return;
+  const opt = [...sel.options].find((o) => o.value === name || o.textContent.trim() === name);
+  if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+}, CASE);
+await page.waitForTimeout(1200);
+if (job) {
+  await page.locator('#run').selectOption(String(job)).catch(() => console.warn('could not select the run'));
+  await page.waitForTimeout(600);
+}
 await press('#btn-load', 1500);
 await press('#btn-field', 0);
 await waitForResults(page, '#field-wrap img');       // the renderer on a slow CI box
 await press('#btn-timeline', 0);
 await waitForResults(page, '#time-wrap img');
+await press('#btn-ai', 0);                            // AI analysis cards
+await page.waitForSelector('.ai-card', { timeout: 90000 }).catch(() => console.warn('no AI cards'));
+await page.waitForFunction(() => document.querySelectorAll('.ai-card').length >= 6,
+  null, { timeout: 60000 }).catch(() => console.warn('fewer than six AI cards'));
+await page.waitForTimeout(600);
 await shot('post');
+
+// ---- Predict (model zoo) and Tools (this machine) ---------------------------
+await view('ml');
+await page.waitForTimeout(1500);
+await press('#btn-zoo-load', 0);
+await page.waitForSelector('#zoo-wrap table', { timeout: 60000 }).catch(() => console.warn('model zoo did not render'));
+await page.waitForTimeout(800);
+await page.locator('#zoo-wrap').scrollIntoViewIfNeeded().catch(() => {});
+await page.waitForTimeout(500);
+await shot('predict');
+
+await view('tools');
+await page.waitForTimeout(1200);
+await press('#btn-diagnose', 0);
+await page.waitForFunction(() => {
+  const el = document.querySelector('#diag-log');
+  return el && el.textContent.trim().length > 40;
+}, null, { timeout: 30000 }).catch(() => console.warn('diagnose produced nothing'));
+await page.waitForTimeout(600);
+await shot('tools');
 
 // ---- one dark-theme shot ---------------------------------------------------
 const dark = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -162,7 +249,7 @@ if (errors.length) {
   console.error(`${errors.length} console message(s) while shooting:`);
   for (const e of errors.slice(0, 8)) console.error('  ' + e);
 }
-const missing = ['home', 'pre', 'solver', 'install', 'learn', 'post', 'post-dark']
+const missing = ['home', 'pre', 'solver', 'install', 'learn', 'geometry', 'post', 'predict', 'tools', 'post-dark']
   .filter((n) => !written.includes(`${n}.png`));
 if (missing.length) {
   console.error(`missing screenshots: ${missing.join(', ')}`);

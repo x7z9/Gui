@@ -183,7 +183,7 @@ def _importance(model: Ridge, keys: list[str]) -> list[dict]:
 
 
 def _index_add(entry: dict) -> None:
-    idx = json.loads(MODEL_INDEX.read_text()) if MODEL_INDEX.exists() else []
+    idx = json.loads(MODEL_INDEX.read_text(encoding="utf-8", errors="replace")) if MODEL_INDEX.exists() else []
     idx.append(entry)
     MODEL_INDEX.write_text(json.dumps(idx[-100:], indent=2))
 
@@ -191,11 +191,11 @@ def _index_add(entry: dict) -> None:
 def list_models() -> list[dict]:
     if not MODEL_INDEX.exists():
         return []
-    return sorted(json.loads(MODEL_INDEX.read_text()), key=lambda d: -d["created"])
+    return sorted(json.loads(MODEL_INDEX.read_text(encoding="utf-8", errors="replace")), key=lambda d: -d["created"])
 
 
 def _load(name: str) -> tuple[dict, Ridge]:
-    data = json.loads((C.MODELS_DIR / name).read_text())
+    data = json.loads((C.MODELS_DIR / name).read_text(encoding="utf-8", errors="replace"))
     return data, Ridge.from_dict(data["model"])
 
 

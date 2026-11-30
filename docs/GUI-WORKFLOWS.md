@@ -149,9 +149,44 @@ as its input file exists:
 The mesh summary (`cells`, `faces`, `points`, `patches`) is read back from
 `constant/polyMesh/*`, so what you see is the mesh the solver will use.
 
+### 2.5 Geometry studio — draw the case, don't type it
+
+Open it from the case workspace. Everything on the page is a view of one object
+(`Domain` in `backend/geometry.py`), and one function (`mesh_plan`) produces both
+the numbers on screen and the dictionaries on disk — so the suggestion and the
+mesh cannot drift apart.
+
+| Control | Backend | What ends up on disk |
+|---|---|---|
+| Backdrop box | `Domain.backdrop` | the 8 vertices of `system/blockMeshDict` |
+| Shapes (box, cylinder, sphere, plate, cone, wedge), solid or cut-out | `Domain.shapes` | one STL per shape in `constant/triSurface/`, referenced by `snappyHexMeshDict` |
+| Import STL/CAD | `geometry.read_stl`, `stl_stats` | the file is copied in, measured (triangles, area, volume, watertight), and the box is fitted around it |
+| Preview: surface / cut plane / cells | `geometry.render_*`, `voxelise` | nothing — a raster preview via PIL + numpy, no VTK needed |
+| Budget, flow speed, ν, target y⁺ | `geometry.auto_suggest` | cell size, refinement level, first layer thickness, `snappyHexMeshDict` layers |
+| Write dictionaries | `meshing.write_case` | `blockMeshDict`, `snappyHexMeshDict`, the STLs |
+| Run blockMesh / snappyHexMesh | `/api/case/{name}/geometry/mesh` and `/snappy` | the real binaries when installed; otherwise the demo mesher writes a real polyMesh and *says* it is a demo |
+
+The estimate has two numbers on purpose: the uniform block `blockMesh` builds now,
+and the castellated count after `snappyHexMesh` refines around the shapes. The
+log prints the plan it actually meshed, so a mismatch is visible instead of
+implied. `locationInMesh` is the box centre unless a cut-out contains it — then
+`snappyHexMesh` would delete the fluid and the studio says so before you run it.
+
+**Read:** `applications/utilities/mesh/generation/blockMesh/`,
+`applications/utilities/mesh/generation/snappyHexMesh/`,
+`etc/caseDicts/mesh/`, and `docs/STRUCTURE-OpenFOAM-14.md` for where each dictionary
+is parsed.
+
 ---
 
 ## 3. Solver — run it and watch it
+
+While a run is going, the **forecast strip** under the residuals is fed by
+`predict.LiveWatcher`: `POST /api/predict/watch/{job}` starts one watcher per job
+(the second call returns the same watcher), it broadcasts `prediction` messages on
+the websocket and stops by itself when the job leaves the running state. The
+`#btn-ml` dialog prefers that live forecast and falls back to
+`/api/ml/early-stop` only when the run is already over.
 
 **Serial run** (1 core):
 
@@ -221,6 +256,17 @@ during a run *can* take effect).
 | HTML report | `post.html_report` | self-contained: tables, embedded PNGs, run metadata, the tail of the log |
 | CSV per run | `/api/post/csv` | residuals + scalars |
 | foamToVTK | `foamToVTK -latestTime` | real `VTK/` files for ParaView |
+| AI analysis | `analysis.analyse(case)` | six verdicts (residuals, mesh, field, forces, y⁺, run family), each with confidence and caveat |
+| Super-resolution | `model_zoo.upscale_field` | re-renders the same sample at 3× and reports how much structure survived |
+| Anomaly watch | `predict.anomaly` | median/MAD over the live residual series; self-referential, so it flags a *change*, not a magnitude |
+| Model zoo | `model_zoo.zoo` | registry of local models and Hugging Face/ONNX entries with licence, size and the `pip install` line for a missing backend |
+
+The analysis cards are deliberately blunt: a card says "unavailable, and here is
+why" rather than showing a number it cannot justify (no forces object in the case,
+one time folder, fewer than five residual points). `predict.live_forecast` projects
+*this run's* residuals with a windowed log-linear fit and a flat band, so a
+transient that oscillates around a floor reads "converged / steady" and never
+"diverging"; "iterations left" uses the step column, not simulation time.
 
 **For 3-D work** press *foamToVTK* and open the `VTK/` folder in ParaView
 (`paraview --data=case/VTK/case_..vtk`), or use `paraFoam` on a machine where it
@@ -301,6 +347,7 @@ source-tree map so you can jump from “what is `fvSolution`?” to
 | Raw command | any shell line, in the workspace, with the OpenFOAM environment sourced |
 | Workspace browser | every case, run, report, dataset and model with sizes |
 | Environment report | versions, paths, `FOAM_*` variables, missing packages |
+| This machine | `/api/system/diagnose` — platform, Python, window toolkit, OpenFOAM, writable workspace, free disk, and the hint that names the command to fix it |
 | Terminal | a real pty (bash), multiple tabs, `Ctrl-C`, resize-free |
 
 ---
@@ -352,6 +399,14 @@ GET  /api/post/csv             POST /api/post/report
 GET  /api/ml/dataset           GET  /api/ml/models           POST /api/ml/train
 POST /api/ml/predict           POST /api/ml/simulate         GET  /api/ml/early-stop
 POST /api/ml/bootstrap
+GET  /api/ml/zoo               POST /api/ml/zoo/pull        POST /api/ml/zoo/remove
+
+GET  /api/case/{name}/geometry POST /api/case/{name}/geometry/write
+POST /api/case/{name}/geometry/mesh  /geometry/snappy       POST /api/case/{name}/geometry/suggest
+POST /api/case/{name}/geometry/import  GET /geometry/quality  GET /api/geometry/templates
+GET  /api/case/{name}/analysis  POST /api/case/{name}/analysis/upscale
+GET  /api/predict/live/{job}   POST /api/predict/watch/{job}  POST /api/predict/{case}
+POST /api/predict/anomaly      POST /api/predict/lookahead    GET /api/system/diagnose
 
 POST /api/term                 GET  /api/term                POST /api/term/{id}/input
 POST /api/term/{id}/interrupt  GET  /api/term/{id}/buffer    DELETE /api/term/{id}

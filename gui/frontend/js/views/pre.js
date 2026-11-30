@@ -1,5 +1,6 @@
 /* Pre-process — pick or build a case, mesh it, set the physics, run tools. */
 import { api, h, esc, fmt, state, setCase, go, toast, modal, on } from '../app.js';
+import { geometryStudio } from './geometry.js';
 
 const CONTROLLERS = [
   ['incompressibleFluid', 'single-phase, incompressible (water/air at low speed)'],
@@ -25,7 +26,11 @@ export async function renderPre() {
     api.get('/api/cases').catch(() => []),
     api.get('/api/tutorials').catch(() => ({ groups: [] })),
   ]);
-  const active = state.caseName && cases.find((c) => c.name === state.caseName) ? state.caseName : cases[0]?.name;
+  // State can point at a case that no longer exists (a fresh workspace, a deleted
+  // folder, another tab): fall back to the first real case and *tell* the rest of
+  // the app, otherwise every later request 404s and the page looks half-built.
+  let active = state.caseName && cases.some((c) => c.name === state.caseName) ? state.caseName : cases[0]?.name;
+  if (active && active !== state.caseName) setCase(active);
 
   const view = h(`
   <div>
@@ -185,6 +190,18 @@ async function renderCaseWorkspace(host, name) {
     </div>
   </div>
 
+  <div class="card" style="margin-bottom:16px">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px">
+        <h2 style="margin:0">Geometry studio — visual snappyHexMesh</h2>
+        <div class="small muted">Shapes, a 3-D preview, automatic cell-size and y⁺ suggestions,
+        and the mesh itself — all from this page.</div>
+      </div>
+      <button class="btn primary" id="btn-geo-open">Open geometry studio</button>
+    </div>
+    <div id="geo-studio" style="margin-top:14px"></div>
+  </div>
+
   <div class="split" style="margin-bottom:16px">
     <div class="card">
       <h2>Mesh pipeline</h2>
@@ -253,6 +270,17 @@ async function renderCaseWorkspace(host, name) {
   </div>`;
 
   host.querySelectorAll('[data-go2]').forEach((b) => b.onclick = () => go(b.dataset.go2));
+
+  // geometry studio: opened on demand (it renders a 3-D preview, which costs a moment)
+  const geoHost = host.querySelector('#geo-studio');
+  const openGeo = async () => {
+    host.querySelector('#btn-geo-open').disabled = true;
+    host.querySelector('#btn-geo-open').textContent = 'Opening…';
+    await geometryStudio(geoHost, name);
+    host.querySelector('#btn-geo-open').textContent = 'Geometry studio';
+    host.querySelector('#btn-geo-open').disabled = false;
+  };
+  host.querySelector('#btn-geo-open').onclick = openGeo;
 
   // mesh steps
   const meshlog = host.querySelector('#meshlog');

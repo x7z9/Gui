@@ -82,6 +82,19 @@ export async function renderPost(params = {}) {
     </div>
 
     <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">AI analysis — what the numbers say</h2>
+        <span class="spacer"></span>
+        <button class="btn tiny primary" id="btn-ai">analyse this case</button>
+        <button class="btn tiny" id="btn-zoo">model zoo…</button>
+      </div>
+      <p class="sub">Convergence fit, mesh verdict, field statistics, forces, y⁺ — each one says
+      what it measured and what it cannot know. Models trained on your runs and models pulled
+      from the Hugging Face Hub sit behind the same button.</p>
+      <div id="ai-wrap"><div class="empty">Press “analyse this case”.</div></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
       <h2>Data & reports</h2>
       <p class="sub">Numbers for spreadsheets, and one self-contained HTML page for people.</p>
       <div class="btn-row">
@@ -204,6 +217,83 @@ export async function renderPost(params = {}) {
     } catch (e) { wrap.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   };
 
+  // ---- AI analysis ------------------------------------------------------
+  const aiWrap = view.querySelector('#ai-wrap');
+  const analysisCard = (key, d) => {
+    if (!d || d.available === false) {
+      return `<div class="ai-card off"><b>${esc(AI_TITLES[key] || key)}</b>
+        <div class="small muted">${esc(d?.why || 'not available')}</div></div>`;
+    }
+    const rows = (d.recommendations || []).map((r) => `<tr><td><b>${esc(r.name)}</b></td>
+      <td class="mono small">${esc(Array.isArray(r.value) ? r.value.join(' × ') : r.value)}</td>
+      <td class="small muted">${esc(r.why)}</td></tr>`).join('');
+    const fields = d.fields ? Object.entries(d.fields).map(([k, v]) =>
+      `<tr><td class="mono">${esc(k)}</td><td>${fmt.num(v.lastResidual, 3)}</td>
+       <td class="${v.verdict === 'converging' ? 'ok-text' : 'bad-text'}">${esc(v.verdict)}</td>
+       <td class="small muted">${v.iterationsTo1e4 == null ? '—' : `${v.iterationsTo1e4} more iters`}</td></tr>`).join('') : '';
+    const facts = Object.entries(d).filter(([k, v]) =>
+      ['min', 'max', 'mean', 'std', 'CdMean', 'yPlus', 'cells', 'maxNonOrtho', 'maxSkewness',
+       'runs', 'firstCell', 'contrast', 'vorticity', 'slowFraction', 'iterations', 'Re']
+        .includes(k) && v !== null && typeof v !== 'object')
+      .map(([k, v]) => `<span class="chip">${esc(k)} ${typeof v === 'number' ? fmt.num(v, 4) : esc(v)}</span>`).join('');
+    return `<div class="ai-card">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <b>${esc(AI_TITLES[key] || key)}</b>
+        <span class="chip ${d.ok === false ? 'miss' : 'ok'}">${esc(d.verdict || (d.clean ? 'clean' : 'read') || 'measured')}</span>
+      </div>
+      <div class="small" style="margin:6px 0">${esc(d.story || d.verdict || '')}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${facts}</div>
+      ${fields ? `<table class="tbl"><tbody>${fields}</tbody></table>` : ''}
+      ${rows ? `<table class="tbl"><tbody>${rows}</tbody></table>` : ''}
+      ${(d.problems || []).length ? `<ul class="small" style="margin:6px 0 0 16px">${d.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${d.caveat ? `<div class="small muted" style="margin-top:6px">${esc(d.caveat)}</div>` : ''}
+    </div>`;
+  };
+
+  if (view.querySelector('#btn-ai')) view.querySelector('#btn-ai').onclick = async () => {
+    aiWrap.innerHTML = '<div class="empty"><span class="spin"></span> reading the case…</div>';
+    try {
+      // an empty workspace has no case to analyse: say so instead of asking the
+      // server for "undefined/analysis" and showing a stack-trace-shaped error
+      if (!caseSel.value) throw new Error('there is no case in this workspace yet — create one on Prepare, or run a demo case');
+      const r = await api.get(`/api/case/${encodeURIComponent(caseSel.value)}/analysis?field=${encodeURIComponent(fieldSel.value)}&component=${view.querySelector('#comp').value}`);
+      const order = r.order || [];
+      aiWrap.innerHTML = `<div class="ai-grid">${order.map((k) => analysisCard(k, r.analyses[k])).join('')}</div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn tiny" id="btn-upscale">field super-resolution</button>
+          <button class="btn tiny" id="btn-anomaly">watch for anomalies</button>
+        </div>
+        <div id="ai-extra" style="margin-top:10px"></div>`;
+      const extra = aiWrap.querySelector('#ai-extra');
+      aiWrap.querySelector('#btn-upscale').onclick = async () => {
+        extra.innerHTML = '<div class="empty"><span class="spin"></span> upscaling…</div>';
+        try {
+          const u = await api.post(`/api/case/${encodeURIComponent(caseSel.value)}/analysis/upscale`,
+            { field: fieldSel.value, component: view.querySelector('#comp').value, factor: 3 });
+          extra.innerHTML = `<div class="img-tile"><img src="${u.url}" alt="upscaled field"></div>
+            <div class="small muted">${esc(u.method)} · structure kept ${u.structureRatio == null ? '— (no structure in the source)' : u.structureRatio}</div>`;
+        } catch (e) { extra.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      };
+      aiWrap.querySelector('#btn-anomaly').onclick = async () => {
+        extra.innerHTML = '<div class="empty"><span class="spin"></span> scanning the live metrics…</div>';
+        try {
+          const live = await api.get(`/api/predict/live/${encodeURIComponent(runSel.value)}`).catch(
+            () => api.post(`/api/predict/watch/${encodeURIComponent(runSel.value)}`, {}));
+          if (live.forecast) {
+            extra.innerHTML = analysisCard('forecast', { available: true,
+              verdict: live.forecast.verdict, story: `${live.forecast.iterationsRemaining} iterations left · ${live.forecast.etaSeconds == null ? 'ETA unknown' : `≈ ${fmt.num(live.forecast.etaSeconds, 0)} s`}`,
+              ...live.forecast, caveat: live.forecast.caveat })
+              + analysisCard('anomaly', { available: true, ...live.anomaly, verdict: live.anomaly.story });
+          } else {
+            extra.innerHTML = `<div class="empty">${esc(live.error || live.hint || 'no live metrics for this run')}</div>`;
+          }
+        } catch (e) { extra.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      };
+    } catch (e) { aiWrap.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  };
+
+  if (view.querySelector('#btn-zoo')) view.querySelector('#btn-zoo').onclick = () => modelZooModal(caseSel.value);
+
   view.querySelector('#btn-report').onclick = async () => {
     const out = view.querySelector('#data-out');
     out.innerHTML = '<span class="spin"></span> building report…';
@@ -254,4 +344,68 @@ export async function renderPost(params = {}) {
   await refreshFields();
   if (runSel.value) loadResiduals();
   return view;
+}
+
+
+const AI_TITLES = {
+  residuals: 'Convergence', mesh: 'Mesh verdict', field: 'Field statistics',
+  forces: 'Forces / Cd', yplus: 'y⁺ and wall treatment', sweep: 'Run family',
+  forecast: 'Live forecast', anomaly: 'Anomaly watch',
+};
+
+/**
+ * The model zoo: local explainable models + anything pulled from the Hub.
+ * A missing backend is shown with the exact install command — the GUI never
+ * installs packages behind the user's back.
+ */
+async function modelZooModal(caseName) {
+  const body = h(`<div style="min-width:620px"><div class="empty"><span class="spin"></span> reading the registry…</div></div>`);
+  modal('Model zoo — pretrained & local', body);
+  try {
+    const z = await api.get('/api/ml/zoo');
+    const badge = (ok, label) => `<span class="chip ${ok ? 'ok' : 'miss'}">${esc(label)}</span>`;
+    body.innerHTML = `
+      <div class="grid g3" style="gap:6px;margin-bottom:10px">
+        ${Object.entries(z.backends).map(([k, b]) => `<div class="card tight">
+          <b>${esc(k)}</b> ${badge(b.available, b.available ? (b.version || 'installed') : 'missing')}
+          <div class="small muted">${esc(b.what)}</div>
+          ${b.available ? '' : `<code class="mono small">${esc(b.install)}</code>`}
+        </div>`).join('')}
+      </div>
+      <div class="small muted" style="margin-bottom:6px">Models in this workspace</div>
+      <table class="tbl"><tbody>
+        ${z.models.map((m) => `<tr><td><b>${esc(m.title)}</b><div class="small muted">${esc(m.id)}</div></td>
+          <td class="small">${esc(m.task)} · ${esc(m.backend)}</td>
+          <td class="small">${esc(m.output || '')}</td>
+          <td>${badge(m.ready, m.ready ? 'ready' : 'needs backend')}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="small muted" style="margin:12px 0 6px">Pull one from the Hugging Face Hub</div>
+      <table class="tbl"><tbody>
+        ${z.suggested.map((s) => `<tr><td><b>${esc(s.title)}</b><div class="small muted">${esc(s.why)}</div>
+          <div class="small mono">${esc(s.source)}</div></td>
+          <td class="small">${esc(s.license || '')}</td>
+          <td><button class="btn tiny" data-pull="${esc(s.id)}">pull</button></td></tr>`).join('')}
+      </tbody></table>
+      <div class="field" style="margin-top:10px"><label>…or register a local ONNX file</label>
+        <input id="onnx-path" placeholder="/path/to/model.onnx"></div>
+      <div class="btn-row"><button class="btn" id="btn-onnx">register</button></div>
+      <pre class="log" id="zoo-log" style="min-height:60px;margin-top:8px">$ the registry is auditable: files land in ${esc(z.hubDir)}</pre>
+    </div>`;
+    const log = body.querySelector('#zoo-log');
+    const say = (t) => { log.textContent += `\n${t}`; log.scrollTop = log.scrollHeight; };
+    const pull = async (id) => {
+      say(`pulling ${id} …`);
+      try {
+        const r = await api.post('/api/ml/zoo/pull', { id });
+        say(JSON.stringify(r, null, 1).slice(0, 800));
+      } catch (e) { say(`failed: ${e.message}${e.hint ? `\n  hint: ${e.hint}` : ''}`); }
+    };
+    body.querySelectorAll('[data-pull]').forEach((b) => b.onclick = () => pull(b.dataset.pull));
+    body.querySelector('#btn-onnx').onclick = () => {
+      const p = body.querySelector('#onnx-path').value.trim();
+      if (p) pull(`onnx:${p}`);
+    };
+  } catch (e) {
+    body.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
 }

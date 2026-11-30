@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 
 from . import config as C
+from .config import SUBPROCESS_TEXT
 
 # Packages the OpenFOAM Foundation lists for building v14 on Debian/Ubuntu,
 # plus the optional pre/post-processing tools the GUI can drive.
@@ -47,8 +48,8 @@ WM_DEFAULT = "linux64GccDPInt32Opt"
 # --------------------------------------------------------------------------
 def _run(cmd: list[str], timeout: int = 15, env: dict | None = None) -> tuple[int, str]:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                           env=env or os.environ.copy())
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout,
+                           env=env or os.environ.copy(), **SUBPROCESS_TEXT)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, str(exc)
@@ -74,11 +75,26 @@ def _openfoam_env() -> dict:
     return env
 
 
+def unsupported_native() -> str | None:
+    """Windows has no native OpenFOAM build; say it once, clearly.
+
+    The GUI, the demo solver, case editing and all post-processing work on
+    Windows, so this is a statement about the *solver*, not a refusal to start.
+    """
+    import platform
+    if platform.system() == "Windows" and not os.environ.get("WSL_DISTRO_NAME"):
+        return ("OpenFOAM v14 has no native Windows build. Install WSL2 (wsl --install), "
+                "build or install OpenFOAM v14 inside it, then start FoamFlow from inside "
+                "WSL — or set FOAMGUI_OF_USER_DIR to a WSL installation you can reach. "
+                "The GUI's demo solver and all post-processing work here already.")
+    return None
+
+
 def probe(refresh: bool = False) -> dict:
     """Is OpenFOAM usable, where is it, and which binaries exist?"""
     if C.OF_PROBE_FILE.exists() and not refresh:
         try:
-            cached = json.loads(C.OF_PROBE_FILE.read_text())
+            cached = json.loads(C.OF_PROBE_FILE.read_text(encoding="utf-8", errors="replace"))
             if cached.get("installed"):
                 # cheap re-validation: binary still there?
                 bin_ = cached.get("env", {}).get("FOAM_APPBIN")
@@ -87,6 +103,11 @@ def probe(refresh: bool = False) -> dict:
         except Exception:
             pass
 
+    native = unsupported_native()
+    if native:
+        return {"installed": False, "version": None, "can_build": False,
+                "build_missing": [], "binaries": {}, "env": {}, "hint": native,
+                "native": "unsupported-platform"}
     env = _openfoam_env()
     appbin = Path(env.get("FOAM_APPBIN", C.OF_PLATFORM_BIN))
     libbin = Path(env.get("FOAM_LIBBIN", appbin.parent / "lib"))
@@ -156,7 +177,7 @@ def probe(refresh: bool = False) -> dict:
 def _distro() -> dict:
     info = {"id": platform.system(), "version": "", "name": platform.platform()}
     try:
-        for line in Path("/etc/os-release").read_text().splitlines():
+        for line in Path("/etc/os-release").read_text(encoding="utf-8", errors="replace").splitlines():
             k, _, v = line.partition("=")
             if k == "ID":
                 info["id"] = v.strip('"')

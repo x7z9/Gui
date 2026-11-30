@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import config as C
+from .config import SUBPROCESS_TEXT
 from . import openfoam
 
 MAX_LINES = 4000
@@ -84,6 +85,26 @@ class Job:
         }
 
 
+def _signal_group(proc, sig: str) -> None:
+    """Signal the whole process group where that exists, else just the child.
+
+    Windows has neither ``os.getpgid`` nor ``signal.SIGKILL``; touching either one
+    raised AttributeError, which the old ``except OSError`` could not catch — so
+    "Stop" on a Windows build would have crashed the request instead of stopping
+    the solver.
+    """
+    if os.name == "posix":
+        try:
+            os.killpg(os.getpgid(proc.pid), getattr(signal, f"SIG{sig}"))
+            return
+        except (OSError, AttributeError):
+            pass
+    try:
+        proc.terminate() if sig == "TERM" else proc.kill()
+    except OSError:
+        pass
+
+
 class Runner:
     def __init__(self, bus, clock=None):
         """
@@ -99,7 +120,7 @@ class Runner:
     def _load_history(self) -> None:
         for meta_file in sorted(C.RUNS_DIR.glob("*/job.json")):
             try:
-                data = json.loads(meta_file.read_text())
+                data = json.loads(meta_file.read_text(encoding="utf-8", errors="replace"))
                 job = Job(
                     id=data["id"], kind=data.get("kind", "case"), title=data.get("title", ""),
                     cmd=data.get("cmd", []), cwd=data.get("cwd", ""), env={},
@@ -154,7 +175,7 @@ class Runner:
         try:
             proc = subprocess.Popen(
                 job.cmd, cwd=job.cwd, env=job.env, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, text=True, bufsize=1,
+                stderr=subprocess.STDOUT, bufsize=1, **SUBPROCESS_TEXT,
                 preexec_fn=os.setsid if os.name == "posix" else None,
             )
         except OSError as exc:
@@ -239,19 +260,13 @@ class Runner:
         job.status = "stopping"
         self._save(job)
         self._broadcast("job", {"event": "stopping", **job.summary()})
-        try:
-            os.killpg(os.getpgid(job.process.pid), signal.SIGTERM)
-        except OSError:
-            job.process.terminate()
+        _signal_group(job.process, "TERM")
         deadline = time.time() + timeout
         while time.time() < deadline:
             if job.process.poll() is not None:
                 return True
             time.sleep(0.2)
-        try:
-            os.killpg(os.getpgid(job.process.pid), signal.SIGKILL)
-        except OSError:
-            job.process.kill()
+        _signal_group(job.process, "KILL")
         return True
 
     # -- queries ------------------------------------------------------------

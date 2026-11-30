@@ -24,7 +24,8 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import caseio, cases, config as C, dumps, ml, openfoam, post, security, simulate, tools
+from . import (analysis, caseio, cases, config as C, dumps, geometry, meshing, ml,
+               model_zoo, openfoam, post, predict, security, simulate, tools)
 from .bus import Bus
 
 # --------------------------------------------------------------------------
@@ -138,8 +139,11 @@ def ok(data) -> JSONResponse:
     return JSONResponse({"ok": True, "data": data})
 
 
-def err(message: str, status: int = 400) -> JSONResponse:
-    return JSONResponse({"ok": False, "error": message}, status_code=status)
+def err(message: str, status: int = 400, hint: str | None = None) -> JSONResponse:
+    body = {"ok": False, "error": message}
+    if hint:
+        body["hint"] = hint
+    return JSONResponse(body, status_code=status)
 
 
 @app.exception_handler(Exception)
@@ -191,7 +195,7 @@ async def releases(limit: int = 5):
 async def index():
     """The page.  In token mode the secret is injected into <head> so the app
     (and only the app we served) can talk to the API."""
-    html = (C.FRONTEND_DIR / "index.html").read_text()
+    html = (C.FRONTEND_DIR / "index.html").read_text(encoding="utf-8", errors="replace")
     tok = security.auth_token()
     html = html.replace("__FOAMFLOW_TOKEN__", tok or "")
     headers = {"Cache-Control": "no-store"} if tok else {}
@@ -216,7 +220,7 @@ async def healthz():
 # --------------------------------------------------------------------------
 def _content(name: str) -> dict:
     p = Path(__file__).resolve().parent / "content" / name
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding="utf-8", errors="replace"))
 
 
 @app.get("/api/content/learning")
@@ -233,12 +237,12 @@ async def glossary():
 async def structure():
     """Serve the generated file-structure map as markdown (Tools → Docs)."""
     p = C.DOCS_DIR / "STRUCTURE-OpenFOAM-14.md"
-    return ok({"markdown": p.read_text() if p.exists() else "", "path": str(p)})
+    return ok({"markdown": p.read_text(encoding="utf-8", errors="replace") if p.exists() else "", "path": str(p)})
 
 
 @app.get("/api/content/readme")
 async def readme():
-    return ok({"markdown": (C.REPO_ROOT / "README.md").read_text()})
+    return ok({"markdown": (C.REPO_ROOT / "README.md").read_text(encoding="utf-8", errors="replace")})
 
 
 # --------------------------------------------------------------------------
@@ -272,6 +276,12 @@ async def system_plan():
 @app.get("/api/system/env-report")
 async def env_report():
     return ok(await asyncio.get_running_loop().run_in_executor(None, tools.environment_report))
+
+
+@app.get("/api/system/diagnose")
+async def system_diagnose():
+    """Platform, window toolkit, OpenFOAM and workspace — for the Tools page."""
+    return ok(await asyncio.get_running_loop().run_in_executor(None, tools.diagnose))
 
 
 @app.post("/api/system/probe")
@@ -516,6 +526,218 @@ async def mesh_run(name: str, step: str, payload: dict | None = None):
     try:
         return ok(simulate.utility(name, get_runner(), app_, list(args)))
     except Exception as exc:
+        return err(str(exc))
+
+
+# --------------------------------------------------------------------------
+# geometry / meshing (the visual snappyHexMesh workflow)
+# --------------------------------------------------------------------------
+RENDERS = C.WORKSPACE / "renders"
+
+
+@app.get("/api/geometry/templates")
+async def geometry_templates():
+    return ok(meshing.templates())
+
+
+@app.get("/api/case/{name}/geometry")
+async def geometry_get(name: str):
+    try:
+        dom = meshing.load(name)
+        return ok({"domain": dom.to_json(), "problems": dom.validate(),
+                   "primitives": geometry.PRIMITIVES,
+                   "shapes": list(geometry.SHAPES),
+                   "hasDescription": (meshing.case_dir(name) / meshing.DESC_NAME).exists()})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry")
+async def geometry_put(name: str, payload: dict):
+    """Save a domain description (optionally without touching the case files)."""
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or payload)
+        problems = dom.validate()
+        if payload.get("write", True):
+            meshing.write_case(name, dom,
+                               level=int(payload.get("level", 2)),
+                               layers=int(payload.get("layers", 3)),
+                               budget=payload.get("budget"))
+        else:
+            meshing.save(name, dom)
+        return ok({"domain": dom.to_json(), "problems": problems})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/preview")
+async def geometry_preview(name: str, payload: dict | None = None):
+    """Render the domain (surface / cut-away / voxels) — cached by content."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        mode = payload.get("mode", "surface")
+        az = float(payload.get("azimuth", -55))
+        el = float(payload.get("elevation", 22))
+        import hashlib
+        key = hashlib.sha1(json.dumps([dom.to_json(), mode, az, el],
+                                      sort_keys=True).encode()).hexdigest()[:16]
+        out = RENDERS / f"geom_{name}_{mode}_{key}.png"
+        if not out.exists():
+            geometry.render_preview(dom, out, mode=mode, azimuth=az, elevation=el,
+                                    selected=payload.get("selected"))
+        return ok({"url": f"/api/file?path={out}", "file": str(out),
+                   "problems": dom.validate()})
+    except (FileNotFoundError, geometry.GeometryError, ValueError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/suggest")
+async def geometry_suggest(name: str, payload: dict | None = None):
+    """Auto-suggestion: cell size, level, divisions, layers, y⁺ — with reasons."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        sug = geometry.auto_suggest(
+            dom,
+            level=payload.get("level"),
+            max_cells=(int(payload["budget"]) if payload.get("budget") else None),
+            flow_speed=float(payload.get("speed", 1.0)),
+            kinematic_viscosity=float(payload.get("nu", 1e-5)),
+            target_yplus=float(payload.get("yplus", 1.0)),
+            snappy=bool(payload.get("snappy", True)))
+        return ok(sug)
+    except (geometry.GeometryError, ValueError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/stl")
+async def geometry_stl(name: str, payload: dict | None = None):
+    """Write constant/triSurface/*.stl for the domain and report what is in them."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        d = meshing.case_dir(name) / "constant" / "triSurface"
+        out = []
+        for s in dom.obstacle_shapes():
+            single = geometry.Domain(backdrop=dom.backdrop, shapes=[s], name=dom.name)
+            f = d / f"{meshing._safe(s.name)}.stl"
+            geometry.Domain.to_stl(single, f)
+            out.append({"name": s.name, "file": str(f),
+                        "url": f"/api/file?path={f}", **geometry.stl_stats(geometry.read_stl(f))})
+        return ok({"surfaces": out})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/import")
+async def geometry_import(name: str, payload: dict):
+    """Import an STL (CAD export) as an obstacle and wire it into snappy.
+
+    The file is copied into constant/triSurface/, measured, and the domain gains a
+    description that points at it — so the preview, the cell estimate and the
+    snappy dictionary all know about the geometry the user actually has.
+    """
+    src = (payload.get("path") or "").strip()
+    if not src:
+        return err("give the path of an STL file (or upload it to the workspace first)")
+    p = Path(src).expanduser()
+    if not p.exists():
+        return err(f"{p} does not exist")
+    try:
+        tris = geometry.read_stl(p)
+        stats = geometry.stl_stats(tris)
+    except geometry.GeometryError as exc:
+        return err(str(exc))
+    d = meshing.case_dir(name) / "constant" / "triSurface"
+    d.mkdir(parents=True, exist_ok=True)
+    target = d / meshing._safe(p.stem + ".stl")
+    target.write_bytes(p.read_bytes())
+    lo, hi = stats["bounds"]
+    margin = 0.25 * max(hi[i] - lo[i] for i in range(3)) or 0.1
+    dom = geometry.Domain(backdrop=([lo[i] - margin for i in range(3)],
+                                    [hi[i] + margin for i in range(3)]),
+                          shapes=[geometry.Shape("box", {"min": lo, "max": hi},
+                                                 name=meshing._safe(p.stem))], name=name)
+    meshing.save(name, dom)
+    return ok({"file": str(target), "url": f"/api/file?path={target}",
+               "stats": stats, "domain": dom.to_json(),
+               "note": "the domain was fitted around the imported surface; press "
+                       "Write dictionaries to reference the STL directly"})
+
+
+@app.get("/api/case/{name}/geometry/quality")
+async def geometry_quality(name: str):
+    """checkMesh-style numbers, computed from the polyMesh that is on disk."""
+    try:
+        return ok(meshing.mesh_quality(name))
+    except Exception as exc:                       # no mesh yet is a normal answer
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/write")
+async def geometry_write(name: str, payload: dict | None = None):
+    """Write blockMeshDict + snappyHexMeshDict + STL from the current domain."""
+    payload = payload or {}
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        info = meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                                  layers=int(payload.get("layers", 3)),
+                                  budget=payload.get("budget"),
+                                  snappy=bool(payload.get("snappy", True)))
+        return ok({**info, "plan": info["plan"]})
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/mesh")
+async def geometry_mesh(name: str, payload: dict | None = None):
+    """blockMesh — the real binary when OpenFOAM exists, the demo mesher otherwise."""
+    payload = payload or {}
+    proj = openfoam.probe()
+    runner = get_runner()
+    try:
+        # The studio always edits *its* domain: whatever is on screen is what gets
+        # meshed.  Re-meshing a stale blockMeshDict and showing the new suggestions
+        # next to it (33,800 promised, 1,600 delivered) is how a tool loses trust.
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        written = meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                                     layers=int(payload.get("layers", 3)),
+                                     budget=payload.get("budget"),
+                                     snappy=bool(payload.get("snappy", True)))
+        if proj.get("installed"):
+            job = simulate.utility(name, runner, "blockMesh", [])
+            job.meta["engine"] = "openfoam"
+            return ok({**job.summary(), "plan": written["plan"]})
+        t0 = time.time()
+        out = meshing.demo_blockmesh(name)
+        return ok({"demo": True, "seconds": round(time.time() - t0, 2), **out,
+                   "plan": written["plan"], "dict": "system/blockMeshDict",
+                   "note": "OpenFOAM is not installed, so this polyMesh was built by the "
+                           "built-in mesher from your system/blockMeshDict. It is a real "
+                           "polyMesh: field maps, checkMesh-style metrics and the demo "
+                           "solver all read it. snappyHexMesh needs the real binary."})
+    except (FileNotFoundError, geometry.GeometryError, ValueError, OSError) as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/geometry/snappy")
+async def geometry_snappy(name: str, payload: dict | None = None):
+    """snappyHexMesh — real when installed; otherwise a dry run with real estimates."""
+    payload = payload or {}
+    proj = openfoam.probe()
+    runner = get_runner()
+    try:
+        dom = geometry.Domain.from_json(payload.get("domain") or meshing.load(name).to_json())
+        if proj.get("installed"):
+            meshing.write_case(name, dom, level=int(payload.get("level", 2)),
+                               layers=int(payload.get("layers", 3)),
+                               budget=payload.get("budget"),
+                               snappy=bool(payload.get("snappy", True)))
+            args = ["-overwrite"] if payload.get("overwrite", True) else []
+            return ok(simulate.utility(name, runner, "snappyHexMesh", args).summary())
+        return ok(meshing.demo_snappy(name, dom, int(payload.get("level", 2))))
+    except (FileNotFoundError, geometry.GeometryError, OSError) as exc:
         return err(str(exc))
 
 
@@ -837,6 +1059,154 @@ async def ml_dataset():
 def ml_data_overview():
     from .ml_data import dataset_overview
     return dataset_overview()
+
+
+# --------------------------------------------------------------------------
+# model zoo (pretrained / Hub models) — list, install hints, pull, infer
+# --------------------------------------------------------------------------
+@app.get("/api/ml/zoo")
+async def ml_zoo():
+    return ok({"models": model_zoo.zoo(), "backends": model_zoo.backends(),
+               "suggested": model_zoo.suggested(),
+               "hubDir": str(model_zoo.HUB_DIR)})
+
+
+@app.post("/api/ml/zoo/pull")
+async def ml_zoo_pull(payload: dict):
+    """Download a model, or register a local .onnx file.  Never installs packages."""
+    model_id = (payload.get("id") or "").strip()
+    if not model_id:
+        return err("give a model id (a Hugging Face repo, or onnx:/path/to/file.onnx)")
+    res = model_zoo.pull(model_id, repo=payload.get("repo"),
+                         backend=payload.get("backend", "huggingface_hub"))
+    return ok(res) if res.get("ok") else err(res.get("error", "pull failed"),
+                                             hint=res.get("hint"))
+
+
+@app.post("/api/ml/zoo/remove")
+async def ml_zoo_remove(payload: dict):
+    return ok(model_zoo.remove(payload.get("id", "")))
+
+
+@app.post("/api/ml/zoo/infer")
+async def ml_zoo_infer(payload: dict):
+    """Run a pulled ONNX model on one feature vector."""
+    model_id = payload.get("id", "")
+    entry = next((m for m in model_zoo._hub_index()["models"] if m["id"] == model_id), None)
+    if not entry or not entry.get("file"):
+        return err("that model is not a local .onnx file — pull it first")
+    try:
+        return ok(model_zoo.infer_onnx(Path(entry["file"]),
+                                       [float(x) for x in payload.get("features", [])]))
+    except Exception as exc:
+        return err(f"{type(exc).__name__}: {exc}")
+
+
+# --------------------------------------------------------------------------
+# analyses (post-processing questions answered with numbers)
+# --------------------------------------------------------------------------
+@app.get("/api/case/{name}/analysis")
+async def case_analysis(name: str, what: str = "all", field: str = "U",
+                        component: str = "mag", time: float | None = None):
+    try:
+        return ok(analysis.analyse(name, what, field=field, component=component, time=time))
+    except FileNotFoundError as exc:
+        return err(str(exc))
+
+
+@app.get("/api/case/{name}/analysis/{what}")
+async def case_analysis_one(name: str, what: str, field: str = "U",
+                            component: str = "mag", time: float | None = None,
+                            speed: float | None = None, nu: float | None = None):
+    try:
+        return ok(analysis.analyse(name, what, field=field, component=component,
+                                   time=time, speed=speed, nu=nu)["analyses"].get(
+                                       what, {"available": False, "why": "unknown analysis"}))
+    except FileNotFoundError as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/analysis/upscale")
+async def case_upscale(name: str, payload: dict | None = None):
+    """Field super-resolution preview: coarse sample → fine grid, as a PNG."""
+    payload = payload or {}
+    try:
+        s = dumps.sample_field(C.CASES_DIR / name, payload.get("field", "U"),
+                               payload.get("time"), component=payload.get("component", "mag"),
+                               width=110, height=80)
+        up = model_zoo.upscale_field(s["values"], s["width"], s["height"],
+                                     factor=int(payload.get("factor", 3)))
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        key = f"{name}_{payload.get('field', 'U')}_{int(time.time())}"
+        out = (C.WORKSPACE / "renders") / f"upscale_{key}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+        axes[0].imshow(s["values"], origin="lower", cmap="viridis")
+        axes[0].set_title(f"native sample {s['width']}×{s['height']}")
+        axes[1].imshow(up["values"], origin="lower", cmap="viridis")
+        axes[1].set_title(f"upscaled ×{up['factor']} ({up['shape'][0]}×{up['shape'][1]})")
+        for a in axes:
+            a.set_xticks([]); a.set_yticks([])
+        fig.tight_layout()
+        fig.savefig(out, dpi=110)
+        plt.close(fig)
+        return ok({"url": f"/api/file?path={out}", "file": str(out), **{
+            k: v for k, v in up.items() if k != "values"}})
+    except Exception as exc:
+        return err(str(exc))
+
+
+# --------------------------------------------------------------------------
+# live prediction (surrogate + forecast + anomaly watch)
+# --------------------------------------------------------------------------
+@app.get("/api/predict/live/{job_id}")
+async def predict_live(job_id: str, target: float = 1e-4):
+    rows = predict.history_windows(job_id)
+    if not rows:
+        return err("no live metrics for this job (it may have finished, or it is not "
+                   "a solver run)")
+    job = get_runner().get(job_id)
+    spi = None
+    if job and job.started and rows:
+        spi = max(1e-3, (time.time() - job.started) / max(1, len(rows)))
+    return ok({"jobId": job_id,
+               "forecast": predict.live_forecast(rows, target=target, seconds_per_iteration=spi),
+               "anomaly": predict.anomaly(rows),
+               "points": len(rows)})
+
+
+@app.post("/api/predict/watch/{job_id}")
+async def predict_watch(job_id: str, payload: dict | None = None):
+    """Start a background watcher that pushes forecasts for this job."""
+    payload = payload or {}
+    job = get_runner().get(job_id)
+    if not job:
+        return err("no such job")
+    if job.status not in ("running", "starting"):
+        return err(f"job {job_id} is {job.status}; live prediction needs a running job")
+    w = predict.watch(bus, get_runner(), job_id,
+                      interval=float(payload.get("interval", 3.0)),
+                      target=float(payload.get("target", 1e-4)))
+    return ok({"watching": job_id, "interval": w.interval, "target": w.target})
+
+
+@app.get("/api/predict/surrogate/{case}")
+async def predict_surrogate(case: str, model: str | None = None):
+    return ok(predict.surrogate(case, model))
+
+
+@app.get("/api/predict/yplus")
+async def predict_yplus(first_layer: float, speed: float = 1.0, nu: float = 1e-5,
+                        length: float = 1.0, target: float | None = 1.0):
+    return ok(model_zoo.first_cell_yplus(first_layer, speed, nu, length, target))
+
+
+@app.get("/api/predict/drag")
+async def predict_drag(reynolds: float, area: float = 1.0,
+                       reference_area: float | None = None, shape: str = "bluff"):
+    return ok(model_zoo.drag_prior(reynolds, area, reference_area, shape))
 
 
 @app.get("/api/ml/models")

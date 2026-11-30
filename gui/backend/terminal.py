@@ -7,7 +7,8 @@ Upgrades the naive "run one command" console into a *shell*:
   and history behave exactly like a real terminal;
 * a real PTY when ``pty`` is available → colour, prompts, curses-ish tools,
   and ``Ctrl-C`` delivered as SIGINT to the foreground group;
-* graceful fallback to plain pipes + ``bash -c`` when no PTY can be allocated.
+* graceful fallback to plain pipes when no PTY can be allocated — which includes
+  every Windows machine, where a POSIX pty does not exist.
 
 Used by the UI's Terminal panel and by the "type a command while the solver
 runs" workflow (each solver job gets its own terminal too).
@@ -15,7 +16,6 @@ runs" workflow (each solver job gets its own terminal too).
 from __future__ import annotations
 
 import os
-import pty
 import select
 import signal
 import subprocess
@@ -25,7 +25,20 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+from . import config as C
 from . import openfoam
+
+# ``pty`` does not exist on Windows.  The GUI is cross-platform; only the *shell*
+# is not, so the import is guarded and the terminal degrades to plain pipes there
+# (or to cmd.exe on a machine with no bash, which is the Windows case).
+try:                                    # POSIX
+    import pty
+except ImportError:                     # Windows
+    pty = None  # type: ignore[assignment]
+
+IS_WINDOWS = os.name == "nt"
+# a Windows box has cmd.exe; unless the user is inside WSL/Git-Bash with bash on PATH
+SHELL = ("bash" if not IS_WINDOWS else "cmd.exe")
 
 MAX_BUFFER = 60_000           # characters kept for replay (a pty can flood)
 # The bundled bashrc may set FOAM_PROMPT, a two-line prompt with escaping that
@@ -55,6 +68,8 @@ class Terminal:
 
         self.mode = "pty"
         try:
+            if pty is None:
+                raise OSError("no pty on this platform")
             self._spawn_pty(env)
         except OSError:
             self.mode = "pipe"
@@ -88,10 +103,18 @@ class Terminal:
         threading.Thread(target=self._reader_loop, daemon=True).start()
 
     def _spawn_pipe(self, env: dict) -> None:
+        if IS_WINDOWS:
+            # cmd.exe reads the system code page, not UTF-8; a piping shell is all
+            # this needs to be, and the arrow prompt is dropped with it
+            shell_argv = ["cmd.exe", "/Q", "/K"]
+            env = {**env, "PYTHONIOENCODING": "utf-8"}
+        else:
+            shell_argv = ["bash", "-i"]
         self._proc = subprocess.Popen(
-            ["bash", "-i"], cwd=self.cwd, env=env, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-            preexec_fn=os.setsid,
+            shell_argv, cwd=self.cwd, env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1,
+            **C.SUBPROCESS_TEXT,
+            preexec_fn=os.setsid if not IS_WINDOWS else None,
         )
         threading.Thread(target=self._reader_loop_pipe, daemon=True).start()
 
@@ -117,13 +140,15 @@ class Terminal:
         if self._fd is not None:
             self.write("\x03")
         elif self._proc:
-            try:
-                os.killpg(os.getpgid(self._proc.pid), signal.SIGINT)
-            except OSError:
-                pass
+            if IS_WINDOWS:
+                # no process groups here: terminate the child, as Ctrl-C would
+                self._proc.terminate()
+                return
+            from .runner import _signal_group
+            _signal_group(self._proc, "INT")
 
     def resize(self, cols: int, rows: int) -> None:
-        if self._fd is None:
+        if self._fd is None or IS_WINDOWS:
             return
         import fcntl
         import struct
@@ -188,10 +213,11 @@ class Terminal:
                 pass
             self._fd = None
         if self._proc:
-            try:
-                os.killpg(os.getpgid(self._proc.pid), signal.SIGHUP)
-            except OSError:
-                pass
+            if IS_WINDOWS:
+                self._proc.terminate()
+            else:
+                from .runner import _signal_group
+                _signal_group(self._proc, "HUP")
             self._proc = None
 
 
