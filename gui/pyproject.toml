@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "foamflow-studio"
-version = "2.0.1"
+version = "2.0.2"
 description = "A desktop workbench for OpenFOAM v14: pre-process, solve live, post-process, automate, predict"
 readme = { text = "A desktop workbench for OpenFOAM v14: pre-process, solve live, post-process, automate, predict.", content-type = "text/markdown" }
 requires-python = ">=3.10"
@@ -27,7 +27,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# charts, CSV tables, plotting inside reports and the ML predictor
+# what `pip install foamflow-studio[full]` gives the desktop app: charts, field
+# maps (scipy accelerates the nearest-cell sampling) and the ML predictor
 full = [
   "numpy>=1.24",
   "scipy>=1.10",

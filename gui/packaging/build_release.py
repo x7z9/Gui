@@ -220,7 +220,7 @@ Architecture: all
 Maintainer: Yadagiri <x7z9@users.noreply.github.com>
 Installed-Size: {max(1, size // 1024)}
 Depends: python3 (>= 3.10), python3-venv, python3-pip
-Recommends: python3-numpy, python3-pandas, python3-matplotlib, python3-sklearn, python3-gi, gir1.2-webkit2-4.1
+Recommends: python3-numpy, python3-scipy, python3-pandas, python3-matplotlib, python3-sklearn, python3-gi, gir1.2-webkit2-4.1
 Suggests: paraview, openfoam
 Homepage: https://github.com/x7z9/Gui
 Description: Real-time desktop GUI for OpenFOAM v14

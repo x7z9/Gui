@@ -79,21 +79,34 @@ a { color: var(--accent); }
   display: flex; align-items: center; gap: 6px; font-size: 13px; flex: 0 1 auto;
 }
 @media (max-width: 1560px) {
-  /* Short labels ("Prepare", "Solve", "Post") keep all nine pages on screen;
-     below 1180 px the emoji take over (every tab has a title + aria-label). */
-  .tab { padding: 9px 9px; gap: 6px; font-size: 12.5px; }
+  /* Nine tabs do not fit next to the brand and the status pills on a 1280 px
+     window, so the labels get tighter and the secondary pills step aside —
+     showing the search box is better than hiding the Tools page off-screen. */
+  .tab { padding: 9px 8px; gap: 5px; font-size: 12.5px; }
   .tab span { font-size: 15px; }
-  .topbar { gap: 12px; padding: 10px 14px; }
+  .topbar { gap: 10px; padding: 10px 14px; }
+  .brand-sub, .status-cluster .pill.ghost { display: none; }
+}
+/* 1180 px is not enough for nine words: drop the emoji, keep the words.  A
+   visitor who has never seen the app can read "Home, Install, Prepare …"; an
+   icon-only strip would hide pages behind a horizontal scroll instead. */
+@media (max-width: 1180px) {
+  .tab { padding: 8px 8px; gap: 0; }
+  .tab > span:not(.tab-label) { display: none; }
+  .tab .tab-label { font-size: 12.5px; }
   .brand-sub { display: none; }
 }
-@media (max-width: 1180px) {
-  .tab { padding: 9px 10px; gap: 0; }
-  .tab .tab-label { display: none; }
-  .tab span { font-size: 17px; }
-}
 @media (max-width: 900px) {
-  .tab { padding: 8px 7px; }
+  .tab { padding: 8px 6px; }
+  .tab .tab-label { font-size: 12px; }
   .brand-name { display: none; }
+}
+/* Very narrow windows: the words cannot all fit, so show the icons again —
+   every one of them keeps its title and aria-label. */
+@media (max-width: 780px) {
+  .tab { padding: 8px 9px; }
+  .tab .tab-label { display: none; }
+  .tab > span:not(.tab-label) { display: inline; font-size: 17px; }
 }
 
 .status-cluster { display: flex; align-items: center; gap: 8px; }
@@ -321,6 +334,9 @@ pre.log .dim { color: #7f93a8; }
 .img-tile img { width: 100%; border-radius: 8px; display: block; }
 .frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .frames img { width: 100%; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); }
+/* A long run writes hundreds of frames; scrolling keeps the page (and the
+   terminal dock) in place instead of growing without end. */
+.frames.scroll-y { max-height: 260px; overflow-y: auto; padding-right: 4px; }
 .kbd { font-family: var(--mono); font-size: 11.5px; background: var(--panel-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; }
 .empty { text-align: center; color: var(--ink-3); padding: 26px 10px; }
 .spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: sp .7s linear infinite; }

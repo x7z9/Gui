@@ -310,9 +310,17 @@ class Sampler:
         pts = np.column_stack([xs.ravel(), ys.ravel()])
         if self.tree is not None:
             _, idx = self.tree.query(pts)
-        else:  # brute force (fine for small grid previews)
-            d2 = ((pts[:, None, :] - self.centres[None, :, :]) ** 2).sum(-1)
-            idx = d2.argmin(axis=1)
+        else:
+            # Brute force, but in chunks: a whole-canvas broadcast would allocate
+            # points x cells x 2 floats (900*640*2304*2*8 B = 20 GiB).  400k
+            # distances per chunk keeps the peak around 6 MB.
+            n_cells = max(1, self.centres.shape[0])
+            chunk = max(1, int(400_000 // n_cells))
+            idx = np.empty(pts.shape[0], dtype=np.int64)
+            for start in range(0, pts.shape[0], chunk):
+                block = pts[start:start + chunk]
+                d2 = ((block[:, None, :] - self.centres[None, :, :]) ** 2).sum(-1)
+                idx[start:start + chunk] = d2.argmin(axis=1)
         return np.asarray(idx).reshape(xs.shape)
 
 
@@ -366,16 +374,23 @@ def render_field(case: Path, name: str, time: float | None = None,
         w = max(64, int(width * scale))
         h = max(64, int(height * scale))
         sampler = Sampler(mesh)
+        # A nearest-cell field is piecewise constant, so without a KD-tree we may
+        # sample every 4th pixel (cells are ~15 px across) and repeat the result:
+        # 16x less arithmetic, the same picture.  With scipy we sample every pixel.
+        step = 1 if sampler.tree is not None else 4
+        sw, sh = max(16, w // step), max(16, h // step)
         ax, ay = sampler.ax, sampler.ay
         lo, hi = mesh["bounds"]
         pad = 0.02 * max(hi - lo)
-        xs = np.linspace(lo[ax] - pad, hi[ax] + pad, w)
-        ys = np.linspace(lo[ay] - pad, hi[ay] + pad, h)
-        X, Y = np.meshgrid(xs, ys)                       # (h, w): meshgrid yields h rows
+        xs = np.linspace(lo[ax] - pad, hi[ax] + pad, sw)
+        ys = np.linspace(lo[ay] - pad, hi[ay] + pad, sh)
+        X, Y = np.meshgrid(xs, ys)                       # (sh, sw): meshgrid yields sh rows
         idx = sampler.nearest(X, Y)
-        if idx.shape[:2] != (h, w):                      # guard against (w, h)
-            idx = idx.reshape(h, w)
-        data = data_vals[idx.ravel()].reshape(h, w)
+        if idx.shape[:2] != (sh, sw):                    # guard against (sw, sh)
+            idx = idx.reshape(sh, sw)
+        data = data_vals[idx.ravel()].reshape(sh, sw)
+        if step > 1:
+            data = np.repeat(np.repeat(data, step, axis=0), step, axis=1)[:h, :w]
 
     cmap = "coolwarm" if name.startswith("p") else "viridis"
     out_dir = out_dir or (C.WORKSPACE / "renders")

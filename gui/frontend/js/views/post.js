@@ -150,7 +150,7 @@ export async function renderPost(params = {}) {
     try {
       const r = await api.get(`/api/post/timeline?case=${encodeURIComponent(caseSel.value)}&field=${encodeURIComponent(fieldSel.value)}&component=${view.querySelector('#comp').value}`);
       wrap.innerHTML = `<div class="small muted" style="margin-bottom:8px">${r.frames.length} frames · ${r.times.length} time directories</div>
-        <div class="frames">${r.frames.filter((f) => f.url).map((f) => `<img src="${f.url}" title="t=${f.time}" loading="lazy">`).join('')}</div>`;
+        <div class="frames scroll-y">${r.frames.filter((f) => f.url).map((f) => `<img src="${f.url}" title="t=${f.time}" loading="lazy">`).join('')}</div>`;
     } catch (e) { wrap.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   };
 

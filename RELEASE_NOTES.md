@@ -1,7 +1,9 @@
-# FoamFlow Studio 2.0.1 — desktop GUI for OpenFOAM v14
+# FoamFlow Studio 2.0.2 — desktop GUI for OpenFOAM v14
 
-The first release you can **install as a Linux application** — and the first one
-hardened for machines that are not a single-user sandbox.
+The first release you can **install as a Linux application**, now with field maps
+that render on **every** machine: the sampler no longer needs scipy (and no longer
+asks for 19.8 GiB when it is missing). All nine tabs stay readable on a laptop
+screen, and the timeline strip scrolls instead of pushing the terminal away.
 
 > OpenFOAM v14 is not bundled in the packages. The GUI builds the vendored
 > `OpenFOAM-14/` sources from its own Install page, or uses an existing
@@ -12,10 +14,10 @@ hardened for machines that are not a single-user sandbox.
 
 | Artifact | Size | Install |
 |---|---|---|
-| `foamflow-studio_2.0.1_all.deb` | ~0.2 MB | `sudo apt install ./foamflow-studio_2.0.1_all.deb` → start **FoamFlow Studio** from the applications menu |
-| `FoamFlow-Studio-2.0.1-x86_64.AppImage` | ~0.2 MB | `chmod +x` and run — nothing to install |
-| `foamflow-studio-2.0.1.tar.gz` | ~0.2 MB | `tar xzf … && ./foamflow-studio-2.0.1/install.sh` → `~/.local/bin/foamflow` (no root) |
-| `foamflow_studio-2.0.1-py3-none-any.whl` | ~0.15 MB | `pip install 'foamflow-studio[full]'` → `foamflow` |
+| `foamflow-studio_2.0.2_all.deb` | ~0.2 MB | `sudo apt install ./foamflow-studio_2.0.2_all.deb` → start **FoamFlow Studio** from the applications menu |
+| `FoamFlow-Studio-2.0.2-x86_64.AppImage` | ~0.3 MB | `chmod +x` and run — nothing to install |
+| `foamflow-studio-2.0.2.tar.gz` | ~0.2 MB | `tar xzf … && ./foamflow-studio-2.0.2/install.sh` → `~/.local/bin/foamflow` (no root) |
+| `foamflow_studio-2.0.2-py3-none-any.whl` | ~0.15 MB | `pip install 'foamflow-studio[full]'` → `foamflow` |
 
 Verify with `sha256sum -c SHA256SUMS`.
 
@@ -25,8 +27,10 @@ lacks the two server packages. Package-managed machines set
 `FOAMFLOW_NO_AUTOINSTALL=1` and install `python3-fastapi`.
 
 **Recommended companions** (the app runs without them and tells you what is missing):
-`python3-numpy python3-pandas python3-matplotlib python3-sklearn python3-gi gir1.2-webkit2-4.1`.
+`python3-numpy python3-scipy python3-pandas python3-matplotlib python3-sklearn python3-gi gir1.2-webkit2-4.1`.
 The last two give the **native window**; without them `foamflow` opens your browser.
+scipy only makes field maps fast — without it they still render, four times coarser
+and about seven times slower.
 
 ## What the app does
 
@@ -68,13 +72,23 @@ The last two give the **native window**; without them `foamflow` opens your brow
 ## Verification (all run in CI)
 
 ```
-44 API checks            python3 gui/selftest.py          (55 against a stand-in OpenFOAM)
+45 API checks            python3 gui/selftest.py          (56 against a stand-in OpenFOAM)
 25 UI checks             node gui/smoke_ui.mjs
 11 terminal checks       python3 gui/smoke_terminal.py
  9 front-end renders     node gui/smoke_frontend.mjs
 33 security checks       python3 gui/tests/security_audit.py
-27 release checks        python3 gui/tests/test_release.py --all
+33 release checks        python3 gui/tests/test_release.py --all
 ```
+
+## From 2.0.1 to 2.0.2
+
+* Field maps render without scipy: bounded, chunked sampling (peak ~6 MB) and, with
+  no KD-tree, a coarse-then-repeat pass — 0.9 s instead of "Unable to allocate 19.8 GiB".
+* The tab strip keeps all nine words down to 1180 px (the status pills step aside
+  first, the emoji below that); `Tools` is no longer pushed off a 1280 px window.
+* The frame strip scrolls inside 260 px, so the terminal dock stays visible.
+* README screenshots are shot at 1600 × 1000 after the field map and frames really
+  render, in light and dark themes.
 
 ## From 2.0.0 to 2.0.1
 
