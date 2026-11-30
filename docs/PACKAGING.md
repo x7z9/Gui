@@ -103,6 +103,15 @@ front end, `/api/version`, case creation, a demo solve with live metrics, a clea
 stop, and that the workspace is where it was asked to be. 44 checks across the four
 installable formats (wheel, tarball, .deb, AppDir).
 
+`python3 gui/tests/packaging_audit.py` runs on Linux and checks the Windows files
+statically: the shortcut targets, the folder name in the spec vs the build script,
+and that every environment variable a launcher sets is one the backend actually
+reads. It exists because the first draft had a `.bat` writing
+`FOAMFLOW_WORKSPACE` while the backend reads `FOAMGUI_WORKSPACE` — the override was
+silently ignored and the data landed somewhere other than the documentation said.
+A second draft pointed both MSI shortcuts at `foamflow.exe` while PyInstaller
+produced `FoamFlow Studio.exe`.
+
 The Windows and macOS builds are *smoke-tested*, not installed, by their CI jobs:
 the frozen executable is started on a spare port and must answer `/api/health`,
 serve a page containing "FoamFlow", and create a case. They are cross-built on

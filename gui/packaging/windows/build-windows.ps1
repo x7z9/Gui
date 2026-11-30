@@ -22,8 +22,8 @@ if (-not $SkipPyInstaller) {
   py -m pip install --quiet --disable-pip-version-check pyinstaller
   py -m PyInstaller "$PSScriptRoot/foamflow-win.spec" --noconfirm --distpath "$repo/dist" --workpath "$repo/build/pyinstaller"
 }
-$app = Join-Path $repo "dist/foamflow"
-if (-not (Test-Path $app)) { throw "PyInstaller did not produce dist/foamflow" }
+$app = Join-Path $repo "dist/FoamFlow Studio"
+if (-not (Test-Path $app)) { throw "PyInstaller did not produce dist/FoamFlow Studio" }
 
 # the launcher script a user can double-click, next to the exe
 Copy-Item "$PSScriptRoot/foamflow.bat" (Join-Path $app "FoamFlow Studio.bat")

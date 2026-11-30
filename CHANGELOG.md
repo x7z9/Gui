@@ -34,6 +34,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (PyInstaller + harvested WiX source, Start-menu and desktop shortcuts), and a
   macOS `.app` → zip/dmg script. Built in CI on `windows-2022`; the frozen exe is
   started and must answer `/api/health` before anything is uploaded.
+- **Windows packaging fixes found without Windows.** The `.bat` launcher set
+  `FOAMFLOW_WORKSPACE`, but the backend reads `FOAMGUI_WORKSPACE`, so the
+  `%LOCALAPPDATA%` workspace override was ignored; both MSI shortcuts pointed at
+  `foamflow.exe` while the build produces `FoamFlow Studio.exe`. Both fixed, the
+  names now agree across the spec, the zip, the `.bat`, the `.ini` and the MSI, and
+  `gui/tests/packaging_audit.py` (run in CI) checks exactly this class of mistake
+  on Linux.
 - **Tools → This machine.** Platform, Python, window toolkit, OpenFOAM and
   workspace/disk report with actionable hints — including the honest note that
   OpenFOAM has no native Windows build and WSL2 is the way.

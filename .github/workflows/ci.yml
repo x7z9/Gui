@@ -71,6 +71,9 @@ jobs:
       - name: Security audit
         run: python gui/tests/security_audit.py --skip-slow
 
+      - name: Packaging audit (Windows/macOS files, no Windows needed)
+        run: python gui/tests/packaging_audit.py
+
       - name: Server log (on failure)
         if: failure()
         run: tail -100 /tmp/server.log || true

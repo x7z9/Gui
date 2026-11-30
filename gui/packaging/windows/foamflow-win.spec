@@ -61,7 +61,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="foamflow",
+    name="FoamFlow Studio",     # the name the zip, the shortcut and the MSI use
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -75,5 +75,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="foamflow",
+    name="FoamFlow Studio",
 )
