@@ -28,10 +28,17 @@ from typing import Optional
 from . import openfoam
 
 MAX_BUFFER = 60_000           # characters kept for replay (a pty can flood)
+# The bundled bashrc may set FOAM_PROMPT, a two-line prompt with escaping that
+# looks like noise inside a web terminal; FOAMFLOW_DOCK_PLAIN_PROMPT=1 pins a
+# simple one-line prompt instead.
+PLAIN_PROMPT_ENV = "FOAMFLOW_DOCK_PLAIN_PROMPT"
+PLAIN_PROMPT = "\\[\\e[1;36m\\]\\w\\[\\e[0m\\] \\$ "
 
 
 class Terminal:
     def __init__(self, bus, cwd: Path, title: str = "shell", env: dict | None = None):
+        if os.environ.get(PLAIN_PROMPT_ENV):
+            env = {**(env or {}), "PS1": PLAIN_PROMPT}
         self.id = uuid.uuid4().hex[:8]
         self.bus = bus
         self.cwd = Path(cwd)

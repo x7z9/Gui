@@ -1,6 +1,13 @@
-# FoamFlow Studio — a working GUI for OpenFOAM v14
+# FoamFlow Studio — a desktop GUI for OpenFOAM v14
 
-A browser workbench for the OpenFOAM v14 sources vendored in this repository.
+[![CI](https://github.com/x7z9/Gui/actions/workflows/ci.yml/badge.svg)](https://github.com/x7z9/Gui/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/x7z9/Gui?include_prereleases&sort=semver)](https://github.com/x7z9/Gui/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#installing-on-linux)
+
+A **desktop application** (and a browser app — same code) for the OpenFOAM v14
+sources vendored in this repository. Install it from the
+[releases page](https://github.com/x7z9/Gui/releases), or run it from a checkout.
 It covers the whole workflow a CFD engineer actually performs, and every button
 is wired to a real program:
 
@@ -91,11 +98,55 @@ gui/
 └── workspace/              cases, runs, reports, datasets, models  (git-ignored)
 ```
 
-## Verifying it
+## Installing on Linux
 
-Five checks, all runnable in a headless sandbox:
+Every release ships four artifacts. They contain the GUI only (≈ 0.2 MB); OpenFOAM
+v14 is compiled from the vendored sources on the **Install** page, or an existing
+`$FOAM_INST_DIR` installation is detected and used.
+
+| You want | Take | Install |
+|---|---|---|
+| the normal case (Debian/Ubuntu) | `foamflow-studio_<v>_all.deb` | `sudo apt install ./foamflow-studio_<v>_all.deb` then start **FoamFlow Studio** from the menu |
+| no root | `foamflow-studio-<v>.tar.gz` | `tar xzf … && ./foamflow-studio-<v>/install.sh` → `~/.local/bin/foamflow` |
+| one file, any distro | `FoamFlow-Studio-<v>-x86_64.AppImage` | `chmod +x …AppImage && ./…AppImage` |
+| Python users / servers | `foamflow_studio-<v>-py3-none-any.whl` | `pip install foamflow-studio[full]` then `foamflow` |
+
+The `.deb` pulls `python3` and `python3-venv`; the scientific extras
+(`python3-numpy`, `python3-pandas`, `python3-matplotlib`, `python3-sklearn`) and the
+window toolkit (`python3-gi`, `gir1.2-webkit2-4.1`) are *recommended* — without the
+toolkit the app opens in your browser instead of its own window, without numpy the
+UI still runs but mesh/field rendering asks you to install it.
 
 ```bash
+foamflow                 # opens the window (or the browser), private workspace
+foamflow --serve         # headless / remote: prints the URL, binds 127.0.0.1
+foamflow --host 0.0.0.0  # let other machines reach it (a token is generated)
+foamflow --diagnose      # everything a bug report needs, as JSON
+```
+
+Check the download first:
+
+```bash
+sha256sum -c SHA256SUMS   # in the directory you downloaded into
+```
+
+### Why a desktop build at all
+
+The same FastAPI process serves both. The desktop shell
+(`gui/desktop/desktop.py`) adds what a browser cannot: its own window, a private
+workspace under `~/.local/share/foamflow-studio`, a single-instance lock, remembered
+window size, a fresh access token per launch (injected into the page it serves, so a
+web page on the same machine cannot drive your shell), and a clean shutdown that
+kills every solver and terminal.
+
+## Verifying it
+
+Seven checks, all runnable in a headless sandbox:
+
+```bash
+python3 gui/packaging/build_release.py  # builds wheel + tarball + .deb + AppDir into dist/
+python3 gui/tests/test_release.py --all # installs each artifact and drives it end-to-end
+python3 gui/tests/security_audit.py     # CSRF, DNS rebinding, path escapes, floods
 python3 gui/check_frontend.py         # syntax, import/export and DOM-id consistency
 node    gui/smoke_frontend.mjs        # renders all nine pages in jsdom
 python3 gui/selftest.py               # 44 API checks: case → mesh → run → post → ML → terminal

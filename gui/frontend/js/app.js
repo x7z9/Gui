@@ -13,12 +13,27 @@ import { renderMl } from './views/ml.js';
 import { renderLearn } from './views/learn.js';
 import { renderTools } from './views/tools.js';
 
+// ---------------------------------------------------------------- session token
+// The desktop shell and `--token` server mode hand out a shared secret through
+// <meta name="foamflow-token">.  When present every request carries it, so a
+// hostile page on the same machine cannot drive the API.
+const SESSION_TOKEN = document.querySelector('meta[name="foamflow-token"]')?.content || '';
+
+function withToken(path) {
+  if (!SESSION_TOKEN) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}token=${encodeURIComponent(SESSION_TOKEN)}`;
+}
+
 // ---------------------------------------------------------------- api client
 export const api = {
   async call(path, { method = 'GET', body = null } = {}) {
+    const headers = {};
+    if (body) headers['Content-Type'] = 'application/json';
+    if (SESSION_TOKEN) headers['X-FoamFlow-Token'] = SESSION_TOKEN;
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : null,
     });
     let json;
@@ -165,7 +180,8 @@ export function setCase(name) {
 let ws = null;
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  const tok = SESSION_TOKEN ? `?token=${encodeURIComponent(SESSION_TOKEN)}` : '';
+  ws = new WebSocket(`${proto}://${location.host}/ws${tok}`);
   ws.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     handle(msg.kind, msg.payload);
@@ -454,6 +470,48 @@ document.querySelectorAll('[data-nav]').forEach((b) => {
   b.addEventListener('click', () => go(b.dataset.nav));
 });
 
+// ---------------------------------------------------------------- version pill
+export async function refreshVersion() {
+  const pill = document.getElementById('pill-ver');
+  if (!pill) return null;
+  try {
+    const v = await api.get('/api/version');
+    state.version = v;
+    pill.textContent = `v${v.version}`;
+    pill.title = `FoamFlow Studio ${v.version}${v.commit && v.commit !== 'unknown' ? ' · ' + v.commit : ''}`
+      + `\nOpenFOAM target ${v.openfoam_target}`
+      + (v.openfoam_installed ? ` · using ${v.openfoam_found}` : ' · no OpenFOAM binaries yet')
+      + '\nclick to see what is new';
+    pill.onclick = () => showWhatsNew(v);
+    return v;
+  } catch (e) { console.error(e); return null; }
+}
+
+export async function showWhatsNew(v) {
+  const body = h(`<div>
+    <p class="sub">${esc(v.name)} <strong>${esc(v.version)}</strong>
+      ${v.commit && v.commit !== 'unknown' ? `· ${esc(v.commit)}` : ''}</p>
+    <div class="card" style="margin-top:8px">
+      <h3>This machine</h3>
+      <p class="sub">${esc(v.platform)} · Python ${esc(v.python)}</p>
+      <p class="sub">OpenFOAM target ${esc(v.openfoam_target)} —
+        ${v.openfoam_installed ? `found ${esc(v.openfoam_found)}` : 'not compiled yet (the Install page builds it, or use the demo solver)'}</p>
+    </div>
+    <div class="card" style="margin-top:8px"><h3>What is new in 2.0</h3>
+      <ul class="sub" style="margin:6px 0 0 18px;line-height:1.8">
+        <li>Installable Linux packages: <code>.deb</code>, portable tarball, AppImage folder, wheel</li>
+        <li>A desktop shell with its own window, private workspace and per-launch access token</li>
+        <li>Parallel runs merge themselves (<code>reconstructPar</code>) when the solver exits</li>
+        <li>One-click function objects: forces, probes, field min/max, y+</li>
+        <li>Security hardening: CSRF and DNS-rebinding guards, path-escape fixes</li>
+        <li>Seven guided tours, including “is this real or a demo?”</li>
+      </ul></div>
+    <p class="sub" style="margin-top:10px">Downloads and release notes:
+      <a href="${esc(v.releases)}" target="_blank" rel="noopener noreferrer">${esc(v.releases)}</a></p>
+  </div>`);
+  modal(`FoamFlow Studio ${v.version}`, body);
+}
+
 // theme
 const savedTheme = localStorage.getItem('ff.theme');
 if (savedTheme) document.documentElement.dataset.theme = savedTheme;
@@ -483,6 +541,7 @@ async function boot() {
     }
   } catch { /* private mode */ }
   await refreshSystem();
+  refreshVersion();
   const start = (location.hash || '#home').slice(1).split('/')[0];
   await go(VIEWS[start] ? start : 'home');
   if (document.getElementById('dock').dataset.collapsed !== 'false') setDock(true);

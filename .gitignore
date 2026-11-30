@@ -9,3 +9,8 @@ __pycache__/
 node_modules/
 .DS_Store
 gui/frontend/.vite/
+
+# release build output (regenerate with gui/packaging/build_release.py)
+dist/
+build/
+*.egg-info/

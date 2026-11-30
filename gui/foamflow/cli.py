@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""
+foamflow --FoamFlow Studio launcher.
+
+    foamflow                 open the app (desktop window if possible, else browser)
+    foamflow --serve         start the server and print the URL (headless / remote)
+    foamflow --port 9000     pick the port (default 8000, next free one if taken)
+    foamflow --open          start the server *and* the desktop window
+    foamflow --diagnose      print everything a bug report needs, then exit
+    foamflow --version       print the version
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))          # so `backend` is importable
+
+
+def _version() -> str:
+    try:
+        from backend.version import VERSION
+        return VERSION
+    except Exception:
+        try:
+            from ..backend.version import VERSION
+            return VERSION
+        except Exception:
+            return "0.0.0"
+
+
+def free_port(preferred: int = 8000, host: str = "127.0.0.1") -> int:
+    for port in [preferred] + list(range(preferred + 1, preferred + 50)):
+        with socket.socket() as s:
+            try:
+                s.bind((host, port))
+                return port
+            except OSError:
+                continue
+    raise SystemExit(f"no free port near {preferred}")
+
+
+def wait_for(url: str, timeout: float = 30.0) -> bool:
+    import urllib.request
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url + "/api/health", timeout=1) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.25)
+    return False
+
+
+def serve(host: str, port: int, token: str | None):
+    os.environ.setdefault("FOAMFLOW_APP_NAME", "FoamFlow Studio")
+    if token:
+        os.environ["FOAMGUI_AUTH_TOKEN"] = token
+    import uvicorn
+    from backend.server import app
+    uvicorn.run(app, host=host, port=port, log_level=os.environ.get("FOAMFLOW_LOG", "warning"))
+
+
+def open_window(url: str, token: str | None) -> bool:
+    """A real window: WebKitGTK through pywebview, or Electron, or a browser."""
+    if os.environ.get("FOAMFLOW_NO_WINDOW"):
+        return False
+    try:
+        import webview  # type: ignore
+    except Exception:
+        webview = None
+    if webview is not None:
+        os.environ["FOAMFLOW_DESKTOP"] = "1"
+        webview.create_window("FoamFlow Studio", url, width=1440, height=940,
+                              min_size=(1024, 700), text_select=True)
+        webview.start()
+        return True
+    return False
+
+
+def diagnose() -> int:
+    try:
+        from backend import config as C, openfoam, version
+    except Exception:
+        from ..backend import config as C, openfoam, version  # type: ignore
+    probe = openfoam.probe(refresh=True)
+    rep = {
+        "app": version.info(),
+        "workspace": str(C.WORKSPACE),
+        "frontend": str(C.FRONTEND_DIR),
+        "venv": str(C.VENV_DIR),
+        "openfoam": {k: probe.get(k) for k in
+                     ("installed", "version", "can_build", "build_missing", "WM_PROJECT_DIR")},
+        "binaries": {k: (v or {}).get("path") for k, v in (probe.get("binaries") or {}).items()},
+        "python": sys.executable,
+        "headless": not bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+        "writable_workspace": os.access(C.WORKSPACE, os.W_OK),
+        "disk_free_gb": round(shutil.disk_usage(C.WORKSPACE).free / 1e9, 1),
+    }
+    print(json.dumps(rep, indent=2, sort_keys=True))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="foamflow", description="FoamFlow Studio — OpenFOAM v14 workbench")
+    ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"),
+                    help="bind address (0.0.0.0 to allow the network, default 127.0.0.1)")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    ap.add_argument("--serve", action="store_true", help="run in the foreground, print the URL")
+    ap.add_argument("--open", dest="open_window_flag", action="store_true",
+                    help="open the desktop window")
+    ap.add_argument("--no-browser", action="store_true", help="never open a browser")
+    ap.add_argument("--token", nargs="?", const="auto", default=os.environ.get("FOAMGUI_AUTH_TOKEN"),
+                    help="require a shared secret on every API call (default: auto when bound to 0.0.0.0)")
+    ap.add_argument("--workspace", help="directory for cases, runs, reports (default: XDG data dir)")
+    ap.add_argument("--diagnose", action="store_true")
+    ap.add_argument("--version", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.version:
+        print(f"FoamFlow Studio {_version()}")
+        return 0
+    if args.diagnose:
+        return diagnose()
+    if args.workspace:
+        os.environ["FOAMGUI_WORKSPACE"] = str(Path(args.workspace).expanduser().resolve())
+
+    token = args.token
+    if token == "auto" or (token is None and args.host not in ("127.0.0.1", "localhost", "::1")):
+        from backend import security          # noqa: E402  (path set above)
+        token = security.random_token()
+        print(f"access token: {token}")
+
+    port = free_port(args.port, "127.0.0.1" if args.host in ("127.0.0.1", "::1") else "0.0.0.0")
+    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{port}/"
+    if token:
+        url = f"{url}?token={token}"
+
+    if args.serve:
+        print(f"FoamFlow Studio {_version()} on {url}")
+        try:
+            serve(args.host, port, token)
+        except KeyboardInterrupt:
+            return 0
+        return 0
+
+    # window / browser mode: server in a thread, UI in the foreground
+    t = threading.Thread(target=serve, args=(args.host, port, token), daemon=True)
+    t.start()
+    wait_for(f"http://127.0.0.1:{port}")
+    opened = False
+    if args.open_window_flag or not args.no_browser:
+        opened = open_window(url, token)
+    if not opened and not args.no_browser:
+        webbrowser.open(url)
+        print(f"opened {url}")
+    try:
+        while t.is_alive():
+            t.join(0.5)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

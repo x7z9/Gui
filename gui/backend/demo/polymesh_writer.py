@@ -17,7 +17,12 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover
+    np = None
+    HAVE_NUMPY = False
 
 
 def _header(cls: str, obj: str) -> str:
