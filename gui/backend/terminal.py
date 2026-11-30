@@ -61,25 +61,31 @@ class Terminal:
             self._spawn_pipe(env)
 
     # ---------------------------------------------------------------- spawn
+    def _prompt_env(self, env: dict) -> dict:
+        """Shell environment that greets the user without typing a command."""
+        banner = (
+            'echo -e "\\033[36mFoamFlow terminal\\033[0m  '
+            f'({self.title})  OpenFOAM ${{WM_PROJECT_VERSION:-14}}  cwd=$(pwd)"; '
+            "unset PROMPT_COMMAND"
+        )
+        return {**env, "PS1": "\n$ ", "PROMPT_COMMAND": banner}
+
     def _spawn_pty(self, env: dict) -> None:
+        env = self._prompt_env(env)
         pid, fd = pty.fork()
         if pid == 0:  # child
             try:
                 os.chdir(self.cwd)
-                # login-less interactive bash with our prompt & OpenFOAM env
+                # login-less interactive bash with our prompt & OpenFOAM env.
+                # PS1/PROMPT_COMMAND come from the environment (bash honours
+                # inherited values), so nothing has to be *typed* -- typed input
+                # would be echoed together with its own escape codes.
                 os.execvpe("bash", ["bash", "--norc", "--noprofile", "-i"], env)
             finally:
                 os._exit(127)
         self._fd = fd
         self.pid = pid
-        # prime the shell: prompt, banner, case cd
-        banner = (
-            'echo -e "\\033[36mFoamFlow terminal\\033[0m  '
-            f'({self.title})  OpenFOAM ${{WM_PROJECT_VERSION:-14}}  cwd=$(pwd)"\n'
-        )
         threading.Thread(target=self._reader_loop, daemon=True).start()
-        time.sleep(0.05)
-        self.write(banner)
 
     def _spawn_pipe(self, env: dict) -> None:
         self._proc = subprocess.Popen(

@@ -294,13 +294,26 @@ class Sampler:
         self.tree = cKDTree(self.centres) if HAVE_SCIPY else None
 
     def nearest(self, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+        """Index of the nearest cell centre for each point of the meshgrid.
+
+        Accepts X, Y of shape (H, W) OR two 1-D axis vectors (which are turned
+        into the grid here).  Returns an (H, W) array.
+        """
+        xs = np.asarray(xs)
+        ys = np.asarray(ys)
+        if xs.ndim == 1 and ys.ndim == 1 and xs.shape != ys.shape:
+            xs, ys = np.meshgrid(xs, ys)
+        elif xs.ndim == 1 and ys.ndim == 1 and xs.shape == ys.shape:
+            # same-length axis vectors still describe a grid
+            if xs.size > 1 and not np.allclose(xs, ys):
+                xs, ys = np.meshgrid(xs, ys)
         pts = np.column_stack([xs.ravel(), ys.ravel()])
         if self.tree is not None:
             _, idx = self.tree.query(pts)
         else:  # brute force (fine for small grid previews)
             d2 = ((pts[:, None, :] - self.centres[None, :, :]) ** 2).sum(-1)
             idx = d2.argmin(axis=1)
-        return idx.reshape(xs.shape)
+        return np.asarray(idx).reshape(xs.shape)
 
 
 def render_field(case: Path, name: str, time: float | None = None,
@@ -345,15 +358,24 @@ def render_field(case: Path, name: str, time: float | None = None,
         else:
             data_vals = vals
             comp = "scalar"
+        # Draw on a fixed pixel budget no matter how large the mesh or grid is:
+        # a 2304-cell mesh sampled on a 900x640 canvas is fine, but a mesh whose
+        # coordinates are in a different unit must not turn into a 20 GiB array.
+        max_px = 900 * 640
+        scale = min(1.0, (max_px / float(width * height)) ** 0.5)
+        w = max(64, int(width * scale))
+        h = max(64, int(height * scale))
         sampler = Sampler(mesh)
         ax, ay = sampler.ax, sampler.ay
         lo, hi = mesh["bounds"]
         pad = 0.02 * max(hi - lo)
-        xs = np.linspace(lo[ax] - pad, hi[ax] + pad, width)
-        ys = np.linspace(lo[ay] - pad, hi[ay] + pad, height)
-        X, Y = np.meshgrid(xs, ys)
+        xs = np.linspace(lo[ax] - pad, hi[ax] + pad, w)
+        ys = np.linspace(lo[ay] - pad, hi[ay] + pad, h)
+        X, Y = np.meshgrid(xs, ys)                       # (h, w): meshgrid yields h rows
         idx = sampler.nearest(X, Y)
-        data = data_vals[idx]
+        if idx.shape[:2] != (h, w):                      # guard against (w, h)
+            idx = idx.reshape(h, w)
+        data = data_vals[idx.ravel()].reshape(h, w)
 
     cmap = "coolwarm" if name.startswith("p") else "viridis"
     out_dir = out_dir or (C.WORKSPACE / "renders")

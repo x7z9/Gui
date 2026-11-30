@@ -65,15 +65,36 @@ a { color: var(--accent); }
 .brand-name { font-weight: 700; font-size: 15px; }
 .brand-sub { color: var(--ink-3); font-size: 11.5px; }
 
-.tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; }
-.tab {
-  border: 0; background: transparent; padding: 9px 13px; border-radius: 10px;
-  color: var(--ink-2); cursor: pointer; white-space: nowrap; font-weight: 550;
-  display: flex; align-items: center; gap: 7px; font-size: 13.5px;
+/* The tab strip must never hide a page: nine tabs do not fit on a 1280 px
+   window, so labels shrink and the buttons get tighter instead of scrolling
+   off-screen. */
+.tabs {
+  display: flex; gap: 2px; flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none;
 }
-.tab span { font-size: 15px; }
-.tab:hover { background: var(--panel-2); color: var(--ink); }
-.tab.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.tabs::-webkit-scrollbar { height: 0; }
+.tab {
+  border: 0; background: transparent; padding: 9px 10px; border-radius: 10px;
+  color: var(--ink-2); cursor: pointer; white-space: nowrap; font-weight: 550;
+  display: flex; align-items: center; gap: 6px; font-size: 13px; flex: 0 1 auto;
+}
+@media (max-width: 1560px) {
+  /* Short labels ("Prepare", "Solve", "Post") keep all nine pages on screen;
+     below 1180 px the emoji take over (every tab has a title + aria-label). */
+  .tab { padding: 9px 9px; gap: 6px; font-size: 12.5px; }
+  .tab span { font-size: 15px; }
+  .topbar { gap: 12px; padding: 10px 14px; }
+  .brand-sub { display: none; }
+}
+@media (max-width: 1180px) {
+  .tab { padding: 9px 10px; gap: 0; }
+  .tab .tab-label { display: none; }
+  .tab span { font-size: 17px; }
+}
+@media (max-width: 900px) {
+  .tab { padding: 8px 7px; }
+  .brand-name { display: none; }
+}
 
 .status-cluster { display: flex; align-items: center; gap: 8px; }
 .pill {
@@ -92,7 +113,12 @@ a { color: var(--accent); }
 .icon-btn:hover { border-color: var(--line-2); color: var(--ink); }
 
 /* ------------------------------------------------------------------ page */
-.view { flex: 1 1 auto; overflow-y: auto; padding: 22px 26px 30px; scroll-behavior: smooth; }
+/* the terminal dock floats over the page, so leave room for it at the bottom */
+.view {
+  flex: 1 1 auto; overflow-y: auto; scroll-behavior: smooth;
+  padding: 22px 26px calc(var(--dock-h) + 26px);
+}
+body[data-dock="closed"] .view { padding-bottom: 60px; }
 .page-head { margin-bottom: 18px; }
 .page-head h1 { margin: 0 0 4px; font-size: 25px; letter-spacing: -.02em; }
 .page-head p { margin: 0; color: var(--ink-2); max-width: 84ch; }

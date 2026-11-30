@@ -190,7 +190,8 @@ function connectWS() {
   ws.onerror = () => ws.close();
 }
 
-function handle(kind, p) {
+/** Route one websocket message.  Exported so tests can drive it without a socket. */
+export function handle(kind, p) {
   if (kind === 'hello') {
     (p.jobs || []).forEach((j) => state.jobs.set(j.id, j));
     return;
@@ -229,8 +230,14 @@ function handle(kind, p) {
     return;
   }
   if (kind === 'term') {
-    const t = state.terms.get(p.terminalId);
-    if (!t) return;
+    let t = state.terms.get(p.terminalId);
+    if (!t) {
+      // The shell prints its prompt as soon as the pty exists -- that can be
+      // before the POST /api/term response has been processed and the tab
+      // registered. Keep the bytes; enrollTerminals() attaches them later.
+      if (p.data) pendingTerm.set(p.terminalId, (pendingTerm.get(p.terminalId) || '') + p.data);
+      return;
+    }
     if (p.closed) { t.alive = false; renderDockTabs(); }
     if (p.data) {
       t.buffer = (t.buffer || '') + p.data;
@@ -242,9 +249,24 @@ function handle(kind, p) {
 
 // ---------------------------------------------------------------- terminal dock
 const termEl = document.getElementById('term');
+const pendingTerm = new Map();       // terminalId -> output that arrived before the tab existed
+
+/** Register shell output buffered before its tab was known. */
+export function enrollTerminals() {
+  if (!pendingTerm.size) return;
+  for (const tid of [...pendingTerm.keys()]) {
+    const t = state.terms.get(tid);
+    if (!t) continue;                 // a shell we never asked for: leave it buffered
+    const data = pendingTerm.get(tid) || '';
+    pendingTerm.delete(tid);
+    t.buffer = (t.buffer || '') + data;
+    if (state.activeTerm === tid) appendTerm(data);
+  }
+}
 export function setDock(open) {
   const dock = document.getElementById('dock');
   dock.dataset.collapsed = open ? 'false' : 'true';
+  document.body.dataset.dock = open ? 'open' : 'closed';
   document.getElementById('dock-toggle').textContent = open ? '▾' : '▸';
   try {
     localStorage.setItem('ff.dock', open ? 'open' : 'closed');
@@ -267,28 +289,81 @@ export function trimTerminal(el, limit = TERM_BACKLOG) {
 export function appendTerm(text) {
   if (!termEl) return;
   const atBottom = termEl.scrollTop + termEl.clientHeight >= termEl.scrollHeight - 30;
-  // keep ANSI colours readable: convert escape sequences we understand
-  termEl.insertAdjacentHTML('beforeend', colourise(text));
-  trimTerminal(termEl);
+  termState.raw = (termState.raw + String(text)).slice(-MAX_TERM_CHARS);
+  termEl.textContent = tidyTerminal(stripAnsi(termState.raw), TERM_BACKLOG);
   if (atBottom) termEl.scrollTop = termEl.scrollHeight;
 }
 
-function colourise(raw) {
-  let s = esc(raw);
-  // handle CR overwrite for progress lines
-  s = s.replace(/\r\n/g, '\n');
-  s = s.replace(/(FOAM FATAL[^\n]*)/g, '<span class="err">$1</span>');
-  s = s.replace(/(Time = [-\d.eE+]+)/g, '<span class="t">$1</span>');
-  s = s.replace(/(End\b)/g, '<span class="ok">$1</span>');
-  return s;
+const termState = { raw: '' };
+export const MAX_TERM_CHARS = 200_000;   // pty output can be unbounded
+
+/** Reset the dock (new shell / cleared screen). */
+export function resetTerminal() {
+  termState.raw = '';
+  if (termEl) termEl.textContent = '';
 }
+
+/** Replay a whole buffer (switching tabs) through the same renderer. */
+export function replayTerminal(buffer) {
+  termState.raw = String(buffer || '').slice(-MAX_TERM_CHARS);
+  if (termEl) {
+    termEl.textContent = tidyTerminal(stripAnsi(termState.raw), TERM_BACKLOG);
+    termEl.scrollTop = termEl.scrollHeight;
+  }
+}
+
+const ANSI_OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;   // window titles etc.
+const ANSI_CSI_KEEP = /\x1b\[[0-9;?]*K/g;                    // erase-line only
+const ANSI_CSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]/g;            // colours, cursor moves
+const ANSI_OTHER = /\x1b[@-_]/g;                            // single-char escapes
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;         // bells, backspaces
+
+/**
+ * Strip terminal control codes; a browser terminal shows text, not escapes.
+ * Erase sequences (ESC[K, ESC[2J — bash's readline and progress bars emit them)
+ * are kept as a private marker so the renderer can honour them instead of
+ * leaving half-erased garbage on screen.
+ */
+export const ERASE = '\uE000';        // private-use char: never in real output
+
+export function stripAnsi(raw) {
+  return String(raw ?? '')
+    .replace(ANSI_OSC, '')
+    .replace(ANSI_CSI_KEEP, ERASE)
+    .replace(ANSI_CSI, '')
+    .replace(ANSI_OTHER, '')
+    .replace(/\r(?!\n)/g, ERASE)      // carriage return: rewrite this line
+    .replace(CONTROL, '');
+}
+
+/**
+ * Render stripped terminal text into a fixed number of lines, applying the
+ * erase markers (CR = rewrite line, ESC[K = clear rest of line).
+ */
+export function tidyTerminal(text, maxLines = TERM_BACKLOG) {
+  const lines = [];
+  let i = 0;
+  const parts = String(text).split('\n');
+  for (let raw of parts) {
+    let line = '';
+    for (const ch of raw) {
+      if (ch === ERASE) line = '';            // CR or clear-to-end: start the line over
+      else line += ch;
+    }
+    if (line.trim() || lines.length) lines.push(line);
+  }
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.slice(-maxLines).join('\n');
+}
+
 
 export async function ensureTerminal(cwd) {
   if (state.activeTerm && state.terms.get(state.activeTerm)?.alive) return state.activeTerm;
   const data = await api.post('/api/term', { cwd: cwd || null, title: cwd ? cwd.split('/').pop() : 'shell' });
   state.terms.set(data.id, { ...data, buffer: '' });
   state.activeTerm = data.id;
-  termEl.innerHTML = '';
+  resetTerminal();
+  enrollTerminals();
   renderDockTabs();
   return data.id;
 }
@@ -300,8 +375,12 @@ function renderDockTabs() {
     const b = h(`<button class="dock-tab ${id === state.activeTerm ? 'active' : ''}">${esc(t.title || 'shell')}${t.alive === false ? ' ·closed' : ''}</button>`);
     b.onclick = async () => {
       state.activeTerm = id;
-      termEl.innerHTML = colourise(t.buffer || '');
-      termEl.scrollTop = termEl.scrollHeight;
+      replayTerminal(t.buffer || '');
+      if (!t.buffer) {
+        api.get(`/api/term/${id}/buffer`)
+          .then((d) => { if (d && d.buffer) { t.buffer = d.buffer; replayTerminal(t.buffer); } })
+          .catch(() => {});
+      }
       renderDockTabs();
       document.getElementById('term-line').focus();
     };
@@ -313,17 +392,18 @@ document.getElementById('dock-toggle').onclick = () => {
   setDock(document.getElementById('dock').dataset.collapsed === 'true');
 };
 document.getElementById('dock-new').onclick = async () => {
+  // a new tab must render the *new* shell's buffer, not the old one's
+  resetTerminal();
   setDock(true);
-  const cwd = state.caseName ? null : null;
-  const id = await api.post('/api/term', { cwd: state.caseName ? null : null, title: cwd || 'shell' });
-  state.terms.set(id.id, { ...id, buffer: '' });
-  state.activeTerm = id.id;
-  termEl.innerHTML = '';
+  const data = await api.post('/api/term', { title: 'shell' });
+  state.terms.set(data.id, { ...data, buffer: '' });
+  state.activeTerm = data.id;
+  enrollTerminals();
   renderDockTabs();
   document.getElementById('term-line').focus();
 };
 document.getElementById('dock-clear').onclick = () => {
-  termEl.innerHTML = '';
+  resetTerminal();                     // clears both the screen and the replay buffer
   const t = state.terms.get(state.activeTerm); if (t) t.buffer = '';
 };
 document.getElementById('dock-ctrlc').onclick = () => {

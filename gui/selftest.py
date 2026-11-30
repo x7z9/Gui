@@ -324,6 +324,11 @@ def step_openfoam(job_unused=None):
             time.sleep(1.0)
         check(bool(auto), "reconstructPar ran automatically after the parallel run",
               str([r["title"] for r in recent])[:160])
+        # field rendering must stay bounded (a size mix-up once asked for 20 GiB)
+        t0 = time.time()
+        img = ok_data(get(f"/api/case/{CASE}/render?field=U&component=mag"))
+        check(bool(img) and time.time() - t0 < 30, "field map renders in bounded memory",
+              str(img)[:140])
         rc = ok_data(post(f"/api/run/{j2}/reconstruct", {}))
         check(bool(rc), "reconstructPar can also be launched by hand", str(rc)[:120])
         time.sleep(2)

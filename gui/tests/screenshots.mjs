@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+/**
+ * Take the README screenshots from a live server, using a real Chromium.
+ *
+ *   node gui/tests/screenshots.mjs [baseUrl] [outDir]
+ *
+ * The script drives the app like a user: it creates a demo case through the API,
+ * starts a solve, shoots the Solver page *while it runs* (live charts), waits for
+ * the run to finish, then shoots Post-process (real time directories).
+ *
+ * Needs playwright + chromium (`npx playwright install --with-deps chromium`);
+ * this is what the "README screenshots" CI job runs.
+ */
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const base = (process.argv[2] || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const outDir = process.argv[3] || resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/screenshots');
+const CASE = 'screenshotCase';
+const written = [];
+mkdirSync(outDir, { recursive: true });
+
+async function api(path, body) {
+  const res = await fetch(base + path, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return res.json().catch(() => ({ ok: false }));
+}
+
+async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+// ---- arrange a case and a running solve ------------------------------------
+const cases = await api('/api/cases');
+const list = Array.isArray(cases.data) ? cases.data : [];
+if (!list.some((c) => c.name === CASE)) {
+  const made = await api('/api/cases', { kind: 'preview', name: CASE });
+  if (!made.ok) console.warn('could not create the case:', made.error);
+}
+const started = await api('/api/run/start', { case: CASE, demo: true });
+const job = started?.data?.id;
+console.log(`case ${CASE}, job ${job || '(none)'}`);
+await sleep(2500);                                  // let the solver write a few steps
+
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
+const context = await browser.newContext({ viewport: { width: 1440, height: 940 } });
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+/** Navigate through the app's own router (a hash-only goto does not re-render). */
+async function view(name) {
+  await page.evaluate((n) => {
+    const tab = document.querySelector(`[data-nav="${n}"]`);
+    if (tab) tab.click(); else location.hash = `#${n}`;
+  }, name);
+  await page.waitForTimeout(1800);
+}
+
+async function shot(name) {
+  try {
+    await page.screenshot({ path: `${outDir}/${name}.png` });
+    written.push(`${name}.png`);
+    console.log(`${name}.png`);
+  } catch (err) {
+    console.error(`could not shoot ${name}: ${err.message}`);
+  }
+}
+
+/** Click only if the control exists; never let one missing button abort the run. */
+async function press(selector, wait = 1500) {
+  const el = page.locator(selector);
+  if (await el.count()) {
+    await el.first().click({ timeout: 5000 }).catch((e) => console.warn(`click ${selector}: ${e.message.split('\n')[0]}`));
+  } else {
+    console.warn(`no ${selector} on this page`);
+  }
+  await page.waitForTimeout(wait);
+}
+
+await page.goto(base + '/#home', { waitUntil: 'networkidle' });
+await page.waitForTimeout(1500);
+await shot('home');
+await view('pre');
+await shot('pre');
+await view('solver');                                // the job above is still running
+await shot('solver');
+await view('install');
+await shot('install');
+await view('learn');
+await shot('learn');
+
+// ---- wait for the solve to finish, then show real post-processing ----------
+if (job) {
+  for (let i = 0; i < 120; i += 1) {
+    const s = await api(`/api/run/${job}`);
+    const status = s?.data?.status;
+    if (status && !['running', 'starting', 'stopping'].includes(status)) break;
+    await sleep(1000);
+  }
+}
+// the demo solver writes its polyMesh and time directories a moment after start
+for (let i = 0; i < 60; i += 1) {
+  const r = await api(`/api/case/${CASE}`);
+  if (r?.data?.has_mesh && (r.data.times || []).length > 2) break;
+  await sleep(1000);
+}
+await view('post');
+// render a real field and build the timeline so the shot shows results, not buttons
+await press('#btn-load', 1200);
+await press('#btn-field', 6000);          // the renderer + image load on a slow CI box
+await press('#btn-timeline', 6000);
+await shot('post');
+
+// ---- one dark-theme shot ---------------------------------------------------
+const dark = await browser.newContext({ viewport: { width: 1440, height: 940 } });
+await dark.addInitScript(() => localStorage.setItem('ff.theme', 'dark'));
+const dpage = await dark.newPage();
+await dpage.goto(base + '/#home', { waitUntil: 'networkidle' });
+await dpage.waitForTimeout(1500);
+await dpage.evaluate(() => {
+  const tab = document.querySelector('[data-nav="post"]');
+  if (tab) tab.click();
+});
+await dpage.waitForTimeout(1800);
+if (await dpage.locator('#btn-field').count()) {
+  await dpage.locator('#btn-field').first().click({ timeout: 5000 }).catch(() => {});
+}
+await dpage.waitForTimeout(2500);
+await dpage.screenshot({ path: `${outDir}/post-dark.png` });
+written.push('post-dark.png');
+console.log('post-dark.png');
+
+await browser.close();
+if (errors.length) {
+  // console noise is reported but does not invalidate the images
+  console.error(`${errors.length} console message(s) while shooting:`);
+  for (const e of errors.slice(0, 8)) console.error('  ' + e);
+}
+const missing = ['home', 'pre', 'solver', 'install', 'learn', 'post', 'post-dark']
+  .filter((n) => !written.includes(`${n}.png`));
+if (missing.length) {
+  console.error(`missing screenshots: ${missing.join(', ')}`);
+  process.exit(1);                       // no images is a real failure
+}
+console.log(`${written.length} screenshots written to ${outDir}`);
