@@ -87,34 +87,54 @@ def residual_story(case: str, field: str = "U") -> dict:
 
     out, slopes = {}, []
     for k, pts in series.items():
-        slope, r2, icept = fit(pts)
         last_it, last_val = pts[-1]
-        # A trend only means something if the fit explains the data and the drop is
-        # larger than one decade's worth of scatter.  Otherwise this is noise, and
-        # noise divided into a limit is how "diverging" appears out of nowhere.
-        span = max(p[0] for p in pts) - min(p[0] for p in pts)
-        drop = math.log10(pts[0][1]) - math.log10(last_val)
-        reliable = r2 >= 0.5 and span > 0
-        if not reliable or abs(drop) < 0.05:
+        first_val = pts[0][1]
+        drop_total = math.log10(first_val) - math.log10(last_val)
+        # Two questions, two windows.  "Did it come down at all?" is the whole
+        # history; "is it still coming down?" is the recent part.  Fitting one line
+        # through both is how a run that fell four decades and then levelled off gets
+        # reported as "stalled" — the level-off is the *success*.
+        tail = pts[max(0, int(len(pts) * 0.6)):] if len(pts) >= 10 else pts
+        slope, r2, _icept = fit(tail)
+        span = max(p[0] for p in tail) - min(p[0] for p in tail)
+        if not (r2 >= 0.5 and span > 0):
             slope = 0.0
-        if slope < -1e-6:
+        # A trend has to be worth naming: 0.05 decades (a 12 % change) across the
+        # fitted window.  Anything smaller is the residual floor breathing, and
+        # calling that "diverging" sends people to fix a run that is fine.
+        band = 0.05 / max(span, 1.0)
+        if slope < -band:
             eta = (math.log10(last_val) - math.log10(1e-4)) / slope
             eta = int(max(0, min(50000, eta)))
             verdict = "converging"
+        elif slope > band:
+            eta, verdict = None, "diverging"
+        elif drop_total >= 0.5:
+            eta, verdict = 0, "settled"
         else:
-            eta = None
-            verdict = "stalled" if abs(slope) < 1e-6 else "diverging"
+            eta, verdict = None, "stalled"
         slopes.append(slope)
         out[k] = {"slope": round(slope, 6), "r2": round(r2, 3),
                   "lastIteration": last_it, "lastResidual": last_val,
+                  "decadesDown": round(drop_total, 2),
                   "iterationsTo1e4": eta, "verdict": verdict,
                   "decadesPer100": round(-slope * 100, 3)}
-    worst = max(slopes) if slopes else 0
+    any_settled = any(v["verdict"] == "settled" for v in out.values())
+    any_conv = any(v["verdict"] == "converging" for v in out.values())
     small = len(rows) < 20
-    overall = ("converging" if worst < -1e-6 else
-               "stalled — flat or noisy residuals: check the mesh, the boundary "
-               "conditions and the relaxation factors" if worst <= 1e-6 else
-               "diverging — stop the run and lower deltaT or the relaxation factors")
+    if any(v["verdict"] == "diverging" for v in out.values()):
+        overall = ("residuals are rising — stop the run and lower deltaT or the "
+                   "relaxation factors")
+    elif any_conv:
+        overall = "converging — the residuals are still falling in log scale"
+    elif any_settled:
+        overall = (f"settled — the residuals fell up to "
+                   f"{max(v['decadesDown'] for v in out.values()):.1f} decades and then "
+                   "levelled off; that is what success looks like at steady state, and "
+                   "it is normal inside a transient run")
+    else:
+        overall = ("stalled — flat or noisy residuals that never came down: check the "
+                   "mesh, the boundary conditions and the relaxation factors")
     if small:
         overall = f"early: {len(rows)} iterations is not enough for a verdict ({overall})"
     return {"available": True, "fields": out, "verdict": overall,
@@ -127,14 +147,26 @@ def residual_story(case: str, field: str = "U") -> dict:
 
 
 def _residual_recommendation(fields: dict) -> str:
-    slow = [k for k, v in fields.items() if v["verdict"] != "converging"]
-    if not slow:
-        top = max(fields.items(), key=lambda kv: kv[1]["iterationsTo1e4"] or 0)
-        return (f"all fields are falling; {top[0]} is the slowest and needs about "
-                f"{top[1]['iterationsTo1e4']} more iterations to reach 1e-4")
-    return ("these fields are not falling: " + ", ".join(slow) +
-            " — usual causes are an inconsistent outlet, too-large deltaT, or a mesh "
-            "with high non-orthogonality")
+    """What to do next — where "nothing" is an allowed, and common, answer."""
+    rising = [k for k, v in fields.items() if v["verdict"] == "diverging"]
+    if rising:
+        return ("stop the run: " + ", ".join(rising) + " is rising — lower deltaT or the "
+                "relaxation factors, and check the outlet for a reflection")
+    # flat is only a problem when the field is still *large*: a residual parked at
+    # 1e-5 has converged, a residual parked at 1e-1 has not.
+    stuck = [k for k, v in fields.items()
+             if v["verdict"] == "stalled" and v["lastResidual"] > 1e-3]
+    if stuck:
+        return ("these fields are flat but still large: " + ", ".join(stuck) +
+                " — usual causes are an inconsistent outlet, too-large deltaT, or a mesh "
+                "with high non-orthogonality")
+    falling = [k for k, v in fields.items() if v["verdict"] == "converging"]
+    if falling:
+        slow = max((k for k in falling), key=lambda k: fields[k]["iterationsTo1e4"] or 0)
+        return (f"all fields are falling or flat at a low level; {slow} is the slowest and "
+                f"needs about {fields[slow]['iterationsTo1e4']} more iterations to reach 1e-4")
+    return ("nothing to fix: every field fell and then held steady — judge the run by the "
+            "quantities you care about being flat, not by the residual tail")
 
 
 def _residuals_from_logs(case: Path) -> list[dict]:
@@ -172,7 +204,15 @@ def field_story(case: str, field: str = "U", component: str = "mag",
         s = dumps.sample_field(_case(case), field, time, component=component)
     except Exception as exc:
         return {"available": False, "why": str(exc)}
-    v = s["values"]
+    v = np.asarray(s["values"], dtype=float)
+    if v.ndim < 2 or v.size == 0:
+        return {"available": False,
+                "why": f"the sampled {field} field came back empty — check that the "
+                       f"case has been run and that {field} exists at the chosen time"}
+    # a component of a vector field can legitimately be uniform (Uz in 2-D), and
+    # argmin/argmax of a constant array raises "index out of bounds"; guard it.
+    if not np.isfinite(v).any():
+        return {"available": False, "why": f"{field} contains no finite values"}
     lo, hi = float(np.nanmin(v)), float(np.nanmax(v))
     imin = np.unravel_index(np.nanargmin(v), v.shape)
     imax = np.unravel_index(np.nanargmax(v), v.shape)
@@ -182,6 +222,7 @@ def field_story(case: str, field: str = "U", component: str = "mag",
     # how much of the domain is "slow" — inside a boundary layer or a wake
     thresh = lo + 0.2 * (hi - lo)
     slow_fraction = float((v < thresh).mean())
+    flat = (hi - lo) <= 1e-12 * max(1.0, abs(hi))
     return {"available": True, "field": field, "component": component,
             "min": round(lo, 6), "max": round(hi, 6),
             "mean": round(float(np.nanmean(v)), 6),
@@ -190,7 +231,8 @@ def field_story(case: str, field: str = "U", component: str = "mag",
             "minAt": [int(imin[0]), int(imin[1])], "maxAt": [int(imax[0]), int(imax[1])],
             "vorticity": round(vort, 4),
             "slowFraction": round(slow_fraction, 3),
-            "contrast": round((hi - lo) / max(1e-12, hi), 3),
+            "contrast": round((hi - lo) / max(1e-12, abs(hi), abs(lo)), 3),
+            "uniform": bool(flat),
             "story": _field_sentence(field, component, lo, hi, slow_fraction, vort),
             "caveat": "statistics come from a nearest-cell sample on a 220 × 160 grid, "
                       "not from the volume integrals — use the forces for lift/drag"}

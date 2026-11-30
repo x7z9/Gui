@@ -102,6 +102,14 @@ await shot('home');
 await view('pre');
 await shot('pre');
 await view('solver');                                // the job above is still running
+// The forecast strip is the point of this page, so wait until it has a verdict
+// instead of shooting a "waiting for residuals" placeholder into the README.
+for (let i = 0; i < 80; i += 1) {
+  const text = await page.locator('#fc-verdict').innerText().catch(() => '');
+  if (text && !/waiting|learning/i.test(text)) break;
+  await sleep(1000);
+}
+console.log('forecast:', (await page.locator('#fc-verdict').innerText().catch(() => '')).slice(0, 90));
 await shot('solver');
 await view('install');
 await shot('install');

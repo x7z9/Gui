@@ -9,7 +9,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 APP_NAME = "FoamFlow Studio"
 APP_SLUG = "foamflow-studio"
 REPO = "x7z9/Gui"

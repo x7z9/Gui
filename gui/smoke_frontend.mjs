@@ -182,6 +182,57 @@ for (const tab of tabs) {
       const cards = host.querySelectorAll('.ai-card').length;
       if (!cards) failures.push('post: the AI analysis produced no cards');
       else console.log(`  ${tab.padEnd(8)} ai analysis: ${cards} cards`);
+      // the field pane and the timeline are the page's whole point: press the two
+      // buttons a user presses and require an actual image plus a non-crashing card
+      // (the timeline is only checked on a case that has already been run — one
+      // time directory is a correct "nothing to animate yet", not a bug)
+      const runsNow = await (await fetch(`${BASE}/api/runs?limit=5`)).json();
+      const hasRun = (runsNow.data || []).length > 0;
+      const buttons = [['#btn-field', '#field-wrap img']];
+      if (hasRun) buttons.push(['#btn-timeline', '#time-wrap img']);
+      for (const [btn, sel] of buttons) {
+        if (!host.querySelector(btn)) { failures.push(`post: ${btn} is missing`); continue; }
+        host.querySelector(btn).click();
+        const img = await settle(sel, 60000, (el) => el.complete === undefined || el.getAttribute('src'));
+        // one time directory is a correct "nothing to animate yet" reply
+        const benign = /nothing to animate|one time directory/.test(
+          (host.querySelector(sel.split(' ')[0])?.textContent || ''));
+        if (!img && benign) console.log(`  ${tab.padEnd(8)} ${btn.slice(1)} → nothing to animate (expected)`);
+        else if (!img) failures.push(`post: ${btn} produced no image: ` +
+          ((host.querySelector(sel.split(' ')[0])?.textContent || '').replace(/\s+/g, ' ').slice(0, 160)));
+        else console.log(`  ${tab.padEnd(8)} ${btn.slice(1)} → ${img.getAttribute('src').slice(0, 60)}`);
+      }
+      // the field pane is empty for an unmeshed case, and that is correct: create
+      // and mesh one here, so the checks below exercise the real renderer.
+      const casesNow = await (await fetch(`${BASE}/api/cases`)).json();
+      const ready = (casesNow.data || []).find((c) => c.has_mesh && (c.times || 0) > 1);
+      if (!ready) {
+        const made = await fetch(`${BASE}/api/cases`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'preview', name: 'smokeMesh' }),
+        }).then((r) => r.json()).catch(() => null);
+        if (made?.ok) {
+          await fetch(`${BASE}/api/case/smokeMesh/geometry/mesh`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ level: 1 }),
+          }).then((r) => r.json()).catch(() => null);
+        }
+        app.setCase('smokeMesh');
+        host.innerHTML = '';
+        const el3 = await fn({});
+        if (el3 && el3.nodeType === 1) host.appendChild(el3);
+        await new Promise((r) => setTimeout(r, 1500));
+        for (const id of ['#btn-field', '#btn-ai']) {
+          if (!host.querySelector(id)) failures.push(`post: ${id} missing after picking a mesh`);
+        }
+        host.querySelector('#btn-field')?.click();
+        const img2 = await settle('#field-wrap img', 60000, (el) => el.getAttribute('src'));
+        if (!img2) failures.push('post: /api/post/field produced no image on a meshed case');
+      }
+      const fieldCard = [...host.querySelectorAll('.ai-card')]
+        .find((c) => /field/i.test(c.textContent));
+      const bad = fieldCard && /out of bounds|undefined|NaN/.test(fieldCard.textContent);
+      if (bad) failures.push('post: the field-statistics card shows an internal error');
     }
   } catch (e) {
     failures.push(`${tab}: ${e.message}`);

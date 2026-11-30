@@ -1,84 +1,84 @@
-# FoamFlow Studio 2.0.2 — desktop GUI for OpenFOAM v14
+# FoamFlow Studio 2.0.3 — geometry studio, AI analysis, live forecast, Windows builds
 
-The first release you can **install as a Linux application**, now with field maps
-that render on **every** machine: the sampler no longer needs scipy (and no longer
-asks for 19.8 GiB when it is missing). All nine tabs stay readable on a laptop
-screen, and the timeline strip scrolls instead of pushing the terminal away.
+2.0.3 is the release where the GUI starts *predicting* instead of only reporting:
+you draw the geometry and it suggests the mesh, you start a solve and it tells you
+within seconds whether the residuals will converge, and you press one button on
+Post-process and get six plain-language verdicts about the case in front of you.
 
-> OpenFOAM v14 is not bundled in the packages. The GUI builds the vendored
-> `OpenFOAM-14/` sources from its own Install page, or uses an existing
-> installation it finds. A machine with only Python gets a complete demo mode
-> (a real Taylor–Green solver writing real OpenFOAM files), clearly labelled DEMO.
+> OpenFOAM v14 is not bundled. The GUI compiles the vendored `OpenFOAM-14/` sources
+> from its own Install page or uses an installation it finds. A machine with only
+> Python gets a complete demo mode (a real Taylor–Green solver writing real
+> OpenFOAM files), labelled DEMO everywhere it matters.
 
 ## Downloads
 
-| Artifact | Size | Install |
+| Artifact | Platform | Install |
 |---|---|---|
-| `foamflow-studio_2.0.2_all.deb` | ~0.2 MB | `sudo apt install ./foamflow-studio_2.0.2_all.deb` → start **FoamFlow Studio** from the applications menu |
-| `FoamFlow-Studio-2.0.2-x86_64.AppImage` | ~0.3 MB | `chmod +x` and run — nothing to install |
-| `foamflow-studio-2.0.2.tar.gz` | ~0.2 MB | `tar xzf … && ./foamflow-studio-2.0.2/install.sh` → `~/.local/bin/foamflow` (no root) |
-| `foamflow_studio-2.0.2-py3-none-any.whl` | ~0.15 MB | `pip install 'foamflow-studio[full]'` → `foamflow` |
+| `foamflow-studio_2.0.3_all.deb` | Linux | `sudo apt install ./foamflow-studio_2.0.3_all.deb` → **FoamFlow Studio** in the menu |
+| `FoamFlow-Studio-2.0.3-x86_64.AppImage` | Linux | `chmod +x` and run — nothing to install |
+| `foamflow-studio-2.0.3.tar.gz` | Linux | `tar xzf … && ./foamflow-studio-2.0.3/install.sh` → `~/.local/bin/foamflow` |
+| `foamflow_studio-2.0.3-py3-none-any.whl` | any | `pip install 'foamflow-studio[full]'` → `foamflow` |
+| `FoamFlow-Studio-2.0.3-windows-x64.zip` | Windows 10/11 x64 | unzip, double-click `FoamFlow Studio.exe` |
+| `FoamFlow-Studio-2.0.3-x64.msi` | Windows 10/11 x64 | double-click — per-user install, no UAC prompt, Start-menu + desktop shortcut |
+| `FoamFlow-Studio-2.0.3.app.zip`, `…dmg` | macOS 12+ | unzip / mount, right-click → *Open* (unsigned bundle) |
 
-Verify with `sha256sum -c SHA256SUMS`.
+Verify everything with `sha256sum -c SHA256SUMS`.
 
-**First run without FastAPI** — the launcher prepares a private Python environment
-once (`~/.local/share/foamflow-studio/.venv`, ~2 MB, no root) if the system Python
-lacks the two server packages. Package-managed machines set
-`FOAMFLOW_NO_AUTOINSTALL=1` and install `python3-fastapi`.
+The Windows and macOS files are built on GitHub runners and smoke-tested there (the
+frozen executable is started and must answer `/api/health` and serve the page).
+They have **not** been installed on a physical Windows or Mac desktop here, so
+please treat them as builds that start and serve rather than as signed installers.
+Windows ships the GUI, the demo solver and post-processing; a real solve needs
+OpenFOAM under WSL2, and the Tools page says exactly that instead of failing at the
+solver.
 
-**Recommended companions** (the app runs without them and tells you what is missing):
-`python3-numpy python3-scipy python3-pandas python3-matplotlib python3-sklearn python3-gi gir1.2-webkit2-4.1`.
-The last two give the **native window**; without them `foamflow` opens your browser.
-scipy only makes field maps fast — without it they still render, four times coarser
-and about seven times slower.
+## The new things, in the order you meet them
 
-## What the app does
-
-* **Install** — probes the machine, prints the exact `apt`/`dnf` commands, then
-  compiles the vendored OpenFOAM v14 with `./Allwmake`, output streamed live.
-* **Pre-process** — create a case from any bundled tutorial, edit `controlDict`,
-  `blockMeshDict`, `decomposeParDict` and every boundary condition in the browser;
-  run `blockMesh`, `snappyHexMesh`, `checkMesh`, `decomposePar` as real jobs.
-* **Solve** — `foamRun` (v14 solver modules) or a legacy solver, serial or
-  `decomposePar` + `mpirun -parallel`, with live residuals, continuity, Courant
-  number, kinetic energy, progress, log console and a **real terminal** (a pty)
-  inside the case directory.
-* **Post-process** — residual plots, field maps, time animation, forces, probes,
-  `postProcessing/` reader, CSV dataset, standalone HTML report.
-* **Automation** — Python scripts for post-processing, sweeps, watchdogs and
-  dataset building; run them from the GUI.
-* **Predict** — train a small model on your own runs, predict an outcome from the
-  first iterations, with cross-validated scores and an honest sample-size warning.
-* **Learn** — seven guided tours (including “is this real or a demo?”), a glossary
-  and a map of the OpenFOAM v14 source tree.
-
-## Highlights in 2.0
-
-* Installable desktop packages with menu entry, AppStream metadata and icons.
-* Desktop shell: private window, private workspace, per-launch access token,
-  single instance, clean shutdown of every process it started.
-* Parallel runs now **merge themselves** (`reconstructPar` runs as its own visible
-  job when the solver exits successfully).
-* One-click function objects (forces, probes, field min/max, y+) that actually get
-  loaded — `controlDict` gains `#include "functions"`.
-* Science stack is optional: a slim install still serves the UI, demo solver,
-  live charts and post-processing tables.
-* Security hardening, found by an adversarial audit that ships with the repo:
-  cross-site POSTs (CSRF) and DNS-rebinding `Host` headers refused, symlink escapes
-  in the file API fixed, body/paste size limits, optional shared-secret mode with
-  CSP and `X-Frame-Options`, no absolute paths in error responses.
-* Terminal tabs capped at 8 live shells; dead tabs closed.
+* **Prepare → Geometry studio.** A backdrop box, six shapes (box, cylinder, sphere,
+  plate, cone, wedge) that can be solids or cut-outs, and an STL import that
+  measures what you gave it (triangles, area, volume, watertight or not) and fits
+  the domain around it. The preview shows the surface, a cut plane or the actual
+  voxelised cells; the suggestion table gives cell size, refinement level, block
+  count and first-layer thickness, each with the reason. `blockMesh` and
+  `snappyHexMesh` start from the same panel and the log states the plan that was
+  meshed — the suggestion and the mesh are now provably the same mesh.
+* **Solve → live forecast.** A strip under the residuals, updated while the run
+  runs: "will converge — ~140 iterations to 1e-4", "converged / steady (that is the
+  goal in a transient run)", or "residuals are rising — stop it and reduce deltaT".
+  It projects *this* run's own history, so it cannot invent confidence.
+* **Post-process → AI analysis.** Six cards: convergence, mesh verdict, field
+  statistics, wall forces, y⁺, run family — each with a confidence and a caveat, and
+  each saying "unavailable, and here is why" when the case lacks the data. Plus
+  field super-resolution and a median/MAD anomaly scan over the live metrics.
+* **Predict → model zoo.** Local explainable models and Hugging Face / ONNX entries
+  with licence, size and the exact `pip install` line when a backend is missing.
+  Nothing is downloaded behind your back; hub models are labelled "not validated on
+  your data", local ones carry their leave-one-out score.
+* **Tools → This machine.** One page that answers "why does this behave differently
+  here?": platform, Python, window toolkit, OpenFOAM, workspace writability, free
+  disk, and hints that name the actual command.
 
 ## Verification (all run in CI)
 
 ```
-45 API checks            python3 gui/selftest.py          (56 against a stand-in OpenFOAM)
+44 API checks            python3 gui/selftest.py          (56 against a stand-in OpenFOAM)
 25 UI checks             node gui/smoke_ui.mjs
+ 9 front-end renders     node gui/smoke_frontend.mjs      (clicks into the studio and the AI panel)
 11 terminal checks       python3 gui/smoke_terminal.py
- 9 front-end renders     node gui/smoke_frontend.mjs
-33 security checks       python3 gui/tests/security_audit.py
+31 security checks       python3 gui/tests/security_audit.py
 33 release checks        python3 gui/tests/test_release.py --all
 ```
+
+## Known limitations
+
+* Linux is the reference platform. The Windows and macOS artifacts are cross-built
+  and smoke-tested, not installed on real desktops here.
+* OpenFOAM has no native Windows build; WSL2 is required for a real solve there.
+* The 3-D preview is a voxel/cut-plane view, not publication rendering; ParaView is
+  still the tool for that (Tools → `paraFoam`).
+* The pretrained zoo is a registry: the local models run today, the hub models need
+  `huggingface_hub`/`onnxruntime` and are not validated on your data.
+* The ML predictor remains a teaching tool: it needs ≥ 3 finished runs and says so.
 
 ## From 2.0.1 to 2.0.2
 

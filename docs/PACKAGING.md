@@ -1,7 +1,8 @@
 # Packaging and releasing FoamFlow Studio
 
-Everything needed to turn the checkout into the four artifacts that ship with a
-release, and to verify them before publishing.
+Everything needed to turn the checkout into the artifacts that ship with a
+release — four Linux packages, a Windows `.zip`/`.msi` and a macOS `.app`/`.dmg` —
+and to verify them before publishing.
 
 ```
 gui/pyproject.toml                 the Python package (name: foamflow-studio)
@@ -13,6 +14,8 @@ gui/packaging/foamflow-studio.desktop        menu entry
 gui/packaging/foamflow-studio.appdata.xml    AppStream metadata (gnome-software, KDE)
 gui/packaging/icons/               ff.svg + 512/256/128/64/48/32 PNG
 gui/tests/test_release.py          installs each artifact and drives it end-to-end
+gui/packaging/windows/             PyInstaller spec, WiX source, build-windows.ps1
+gui/packaging/macos/               build-macos.sh (PyInstaller .app → zip/dmg)
 .github/workflows/ci.yml           tests on every push
 .github/workflows/release.yml      builds + publishes on a v* tag
 ```
@@ -37,17 +40,74 @@ No network, no root, no compiler: the payload is Python plus the static front en
 
 `dist/SHA256SUMS` is written last; the release body is `RELEASE_NOTES.md`.
 
+## Windows: `.zip` and `.msi`
+
+Windows has no native OpenFOAM, so this build ships the **GUI, the demo solver and
+all post-processing**, and tells you plainly (Tools → *This machine*) that a real
+solve needs WSL2. The app does not pretend otherwise, and the frozen binary is
+small: Python, FastAPI/uvicorn, numpy and the front end.
+
+```
+gui/packaging/windows/build-windows.ps1      # on a Windows box or windows-2022 runner
+gui/packaging/windows/foamflow-win.spec      # PyInstaller one-folder build
+gui/packaging/windows/foamflow.bat           # launcher inside the folder
+gui/packaging/windows/foamflow.wxs           # WiX v3 source for the per-user MSI
+gui/packaging/windows/foamflow.ico           # 16…256 px, used by the exe and MSI
+gui/foamflow/entry.py                        # frozen entry point (sys.path + GUI dir)
+```
+
+`build-windows.ps1` does four things:
+
+1. `PyInstaller foamflow-win.spec` → `dist/FoamFlow Studio/` (`FoamFlow Studio.exe`,
+   the `gui/` data files, `_internal/`).
+2. `heat.exe dir` harvests that folder into `build/wix/AppFiles.wxs`, `candle.exe`
+   compiles it with `foamflow.wxs`, `light.exe` links
+   `FoamFlow-Studio-<v>-x64.msi`.
+3. Zips the folder into `FoamFlow-Studio-<v>-windows-x64.zip` (portable: unzip and
+   double-click the exe).
+4. Writes `SHA256SUMS` for both.
+
+The MSI is **per-user** (`InstallScope="perUser"`, no UAC prompt) because the app
+writes its workspace to `%LOCALAPPDATA%\FoamFlow Studio\workspace`; installing for
+all users would give the first user's data to everyone. It creates a Start-menu
+entry and a desktop shortcut.
+
+WiX v3 is required for the MSI (`candle.exe`/`light.exe`); the GitHub
+`windows-2022` image has it. Without WiX the script prints a warning and still
+produces the zip — a missing MSI never blocks a release. Both files are attached to
+the release by the `windows` job in `.github/workflows/release.yml`, which first
+runs the backend from the frozen build on `:8011` and waits for `/api/health`
+before it uploads anything.
+
+## macOS: `.app` and `.dmg`
+
+```bash
+bash gui/packaging/macos/build-macos.sh          # on a mac
+```
+
+PyInstaller `--windowed` builds `FoamFlow Studio.app` (bundle id
+`studio.foamflow.app`, the icon from `packaging/icons`), then the script zips it and
+builds a `.dmg` with `hdiutil` when available, plus `SHA256SUMS`. Same rule as
+Windows: OpenFOAM is not bundled, the GUI and the demo solver are. The bundle is
+unsigned, so first launch needs right-click → *Open* on macOS 10.15+.
+
 ## Test the artifacts, not the checkout
 
 ```bash
 python3 gui/tests/test_release.py --all
 ```
 
-For each artifact it installs into a throwaway prefix, starts the real launcher
+For each *Linux* artifact it installs into a throwaway prefix, starts the real launcher
 with a temporary `FOAMGUI_WORKSPACE`, and checks: `/api/health`, the page, the
 front end, `/api/version`, case creation, a demo solve with live metrics, a clean
 stop, and that the workspace is where it was asked to be. 44 checks across the four
 installable formats (wheel, tarball, .deb, AppDir).
+
+The Windows and macOS builds are *smoke-tested*, not installed, by their CI jobs:
+the frozen executable is started on a spare port and must answer `/api/health`,
+serve a page containing "FoamFlow", and create a case. They are cross-built on
+GitHub runners and have **not** been run on a real Windows or Mac desktop here, so
+treat them as builds that start and serve rather than as finished installers.
 
 ## Release checklist
 

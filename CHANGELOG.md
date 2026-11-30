@@ -6,6 +6,63 @@ is vendored, unmodified, under `OpenFOAM-14/` and has its own release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] — 2026-11-30
+
+### Added
+
+- **Geometry studio** (Prepare). Backdrop box, six primitive types with add/cut-out
+  semantics, STL import (measured: triangles, area, volume, watertight yes/no, box
+  fitted around it), three preview modes, an orbitable 3-D view, live volume →
+  cell estimation, and the auto-suggested cell size / refinement level / first-layer
+  thickness with the reason printed next to every number. `blockMesh` and
+  `snappyHexMesh` are started from the same panel, and the log states the plan that
+  was actually meshed.
+- **AI analysis on Post-process.** One button, six plain-language verdicts —
+  convergence, mesh, field statistics, forces, y⁺, run family — each carrying a
+  confidence and a caveat, plus field super-resolution and a residual-anomaly scan.
+  Source: `gui/backend/analysis.py`.
+- **Live forecast during a solve.** A strip under the residual plot projects this
+  run's own residuals ("will converge", "converged / steady", "residuals are rising")
+  with iterations and seconds to target, fed by a websocket prediction channel.
+  Trend-based (`gui/backend/predict.py`), so an oscillating transient is never
+  reported as divergence.
+- **Model zoo on Predict.** Local, explainable models (runtime, y⁺, drag prior,
+  field upscaling) and Hugging Face / ONNX models, with the licence, the backend it
+  needs and the exact `pip install` line when that backend is missing. Nothing is
+  downloaded at import; hub models are labelled "not validated on your data".
+- **Windows and macOS builds.** `…-windows-x64.zip` + a per-user `.msi`
+  (PyInstaller + harvested WiX source, Start-menu and desktop shortcuts), and a
+  macOS `.app` → zip/dmg script. Built in CI on `windows-2022`; the frozen exe is
+  started and must answer `/api/health` before anything is uploaded.
+- **Tools → This machine.** Platform, Python, window toolkit, OpenFOAM and
+  workspace/disk report with actionable hints — including the honest note that
+  OpenFOAM has no native Windows build and WSL2 is the way.
+
+### Fixed
+
+- **The geometry studio died on start-up** with a `ReferenceError` (a variable
+  referenced outside the one function that had it), leaving an empty shape picker
+  and dead buttons while still "rendering". Found by reading the screenshot CI
+  produced; `smoke_frontend.mjs` now clicks into the studio and asserts the shape
+  list, the preview bitmap, the suggestion table and a cell estimate.
+- **The mesher built a different mesh from the one on screen.** blockMesh re-read a
+  stale `system/blockMeshDict` (40 × 40 × 1) while the suggestion pane promised
+  260 × 130 × 1; the mesh route now always writes the dictionary from the domain it
+  was given, and the smoke test fails when the suggested and the meshed cell counts
+  disagree.
+- **The forecaster reported a flat transient as divergence.** Least squares over
+  the whole history extrapolated a straight log-line through residuals oscillating
+  around a floor and told the user to stop a perfectly healthy run. It now fits a
+  window, has a flat band, and says "converged / steady (that is the goal in a
+  transient run)".
+- **"Iterations left" was meaningless for transient runs** — the axis came from
+  simulation time. The forecast uses the iteration/step column when it exists.
+- `POST /api/predict/watch/{job}` returned a second watcher that doubled the
+  websocket traffic; watchers are now keyed by job.
+- Post-process says "create a case first" instead of requesting
+  `undefined/analysis`, and Prepare falls back to the first real case when the
+  remembered case was deleted.
+
 ## [2.0.2] — 2026-11-30
 
 ### Fixed

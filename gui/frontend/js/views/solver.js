@@ -176,13 +176,19 @@ export async function renderSolver(params = {}) {
     const f = p.forecast || {};
     const verdict = view.querySelector('#fc-verdict');
     if (!verdict) return;
-    if (!f.available) { verdict.textContent = `forecast: ${f.why || 'learning…'}`; return; }
+    if (!f.available) {
+      verdict.textContent = `forecast: ${f.why || 'waiting for residuals'}`;
+      const det = view.querySelector('#fc-detail');
+      if (det) det.textContent = 'the forecast needs ~12 residual samples — about 30 s into a demo run';
+      return;
+    }
     const cls = f.verdict?.startsWith('will') || f.verdict?.startsWith('converged') ? 'ok' : 'miss';
     verdict.className = `chip ${cls}`;
     verdict.textContent = `forecast: ${f.verdict}`;
     const bits = [];
     if (f.iterationsRemaining) bits.push(`${f.iterationsRemaining} iterations left`);
     if (f.etaSeconds != null) bits.push(`≈ ${fmt.dur(f.etaSeconds)}`);
+    if (p.points) bits.push(`from ${p.points} samples`);
     bits.push(`confidence ${f.confidence}`);
     if (p.anomaly && !p.anomaly.clean) bits.push(`⚠ ${p.anomaly.story}: ${p.anomaly.flags.map((x) => x.field).join(', ')}`);
     if (p.final) bits.push(`run ${p.status}`);
