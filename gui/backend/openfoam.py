@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 
 from . import config as C
+from .config import SUBPROCESS_TEXT
 
 # Packages the OpenFOAM Foundation lists for building v14 on Debian/Ubuntu,
 # plus the optional pre/post-processing tools the GUI can drive.
@@ -47,8 +48,8 @@ WM_DEFAULT = "linux64GccDPInt32Opt"
 # --------------------------------------------------------------------------
 def _run(cmd: list[str], timeout: int = 15, env: dict | None = None) -> tuple[int, str]:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                           env=env or os.environ.copy())
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout,
+                           env=env or os.environ.copy(), **SUBPROCESS_TEXT)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, str(exc)
@@ -93,7 +94,7 @@ def probe(refresh: bool = False) -> dict:
     """Is OpenFOAM usable, where is it, and which binaries exist?"""
     if C.OF_PROBE_FILE.exists() and not refresh:
         try:
-            cached = json.loads(C.OF_PROBE_FILE.read_text())
+            cached = json.loads(C.OF_PROBE_FILE.read_text(encoding="utf-8", errors="replace"))
             if cached.get("installed"):
                 # cheap re-validation: binary still there?
                 bin_ = cached.get("env", {}).get("FOAM_APPBIN")
@@ -176,7 +177,7 @@ def probe(refresh: bool = False) -> dict:
 def _distro() -> dict:
     info = {"id": platform.system(), "version": "", "name": platform.platform()}
     try:
-        for line in Path("/etc/os-release").read_text().splitlines():
+        for line in Path("/etc/os-release").read_text(encoding="utf-8", errors="replace").splitlines():
             k, _, v = line.partition("=")
             if k == "ID":
                 info["id"] = v.strip('"')

@@ -388,7 +388,7 @@ def status_of_case(case: Path) -> dict:
         "path": str(case),
         "name": case.name,
         "controller": solver_of(case),
-        "tutorial": (case / ".tutorial").read_text().strip() if (case / ".tutorial").exists() else None,
+        "tutorial": (case / ".tutorial").read_text(encoding="utf-8", errors="replace").strip() if (case / ".tutorial").exists() else None,
         "times": time_dirs(case),
         "fields": field_files(case),
         "patches": patch_names(case),
@@ -402,7 +402,7 @@ def write_default_control(case: Path, controller: str, end_time: float = 1.0,
                          delta_t: float = 1e-3, write_interval: float = 0.1) -> None:
     path = case / "system" / "controlDict"
     if path.exists():
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8", errors="replace")
         text = set_entry(text, "solver", controller)
         text = set_entry(text, "application", controller)
         text = set_entry(text, "endTime", f"{end_time:g}")
@@ -424,7 +424,7 @@ def write_default_control(case: Path, controller: str, end_time: float = 1.0,
 def apply_numeric_override(case: Path, key: str, value: float) -> None:
     """Shorthand: endTime/deltaT/writeInterval into controlDict."""
     path = case / "system" / "controlDict"
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8", errors="replace")
     path.write_text(set_entry(text, key, f"{value:g}"))
 
 
@@ -475,7 +475,7 @@ def set_function_object(case: Path, name: str, body: str) -> None:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(foam_file_header("dictionary", "system", "functions"))
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8", errors="replace")
     pat = re.compile(rf"^{re.escape(name)}\s*\n?\{{.*?^\}}", re.M | re.S)
     block = f"{name}\n{{\n" + "\n".join("    " + ln for ln in body.strip().splitlines()) + "\n}"
     if pat.search(text):
@@ -489,7 +489,7 @@ def remove_function_object(case: Path, name: str) -> bool:
     path = case / "system" / "functions"
     if not path.exists():
         return False
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8", errors="replace")
     pat = re.compile(rf"\n?{re.escape(name)}\s*\n?\{{\n(?:.*?\n)??\}}", re.M)
     new = pat.sub("", text, count=1)
     if new != text:
@@ -502,7 +502,7 @@ def list_function_objects(case: Path) -> list[str]:
     path = case / "system" / "functions"
     if not path.exists():
         return []
-    text = strip_comments(path.read_text())
+    text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
     names = []
     depth = 0
     for line in text.splitlines():

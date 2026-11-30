@@ -9,6 +9,8 @@ import platform
 import subprocess
 from pathlib import Path
 
+from .config import SUBPROCESS_TEXT
+
 VERSION = "2.0.3"
 APP_NAME = "FoamFlow Studio"
 APP_SLUG = "foamflow-studio"
@@ -38,7 +40,8 @@ def git_commit(default: str = "unknown") -> str:
     try:
         return subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[2]),
                                "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, timeout=5).stdout.strip() or default
+                              capture_output=True, timeout=5,
+                              **SUBPROCESS_TEXT).stdout.strip() or default
     except Exception:
         return default
 

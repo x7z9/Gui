@@ -55,6 +55,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `softprops/action-gh-release` fails the step outright in that case. The file list
   is now built from the artifacts that actually exist, with a guard that refuses to
   publish a release containing only `SHA256SUMS`.
+- **The frozen Windows app answered 500s.** `subprocess.run(text=True)` and 24
+  `Path.read_text()` calls decoded with the machine's code page, so on Windows the
+  first non-ASCII byte from `git`/`bash` raised `UnicodeDecodeError` and `/api/version`
+  returned `{"ok": false}`. Child processes are now decoded as UTF-8 (`errors="replace"`
+  via `config.SUBPROCESS_TEXT`) and every read names its encoding. The Windows
+  portability audit checks both rules, and the release job prints the frozen app's
+  own stdout/stderr when its health check fails — that is how this was found.
 - **The MSI could never link.** `foamflow.wxs` declared the desktop shortcut's
   `Component` with a `Directory` attribute while nesting it inside a `Directory`
   element, and WiX rejects that (CNDL0062) — `candle` produced no `.wixobj`, so the

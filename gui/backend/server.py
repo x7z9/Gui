@@ -195,7 +195,7 @@ async def releases(limit: int = 5):
 async def index():
     """The page.  In token mode the secret is injected into <head> so the app
     (and only the app we served) can talk to the API."""
-    html = (C.FRONTEND_DIR / "index.html").read_text()
+    html = (C.FRONTEND_DIR / "index.html").read_text(encoding="utf-8", errors="replace")
     tok = security.auth_token()
     html = html.replace("__FOAMFLOW_TOKEN__", tok or "")
     headers = {"Cache-Control": "no-store"} if tok else {}
@@ -220,7 +220,7 @@ async def healthz():
 # --------------------------------------------------------------------------
 def _content(name: str) -> dict:
     p = Path(__file__).resolve().parent / "content" / name
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding="utf-8", errors="replace"))
 
 
 @app.get("/api/content/learning")
@@ -237,12 +237,12 @@ async def glossary():
 async def structure():
     """Serve the generated file-structure map as markdown (Tools → Docs)."""
     p = C.DOCS_DIR / "STRUCTURE-OpenFOAM-14.md"
-    return ok({"markdown": p.read_text() if p.exists() else "", "path": str(p)})
+    return ok({"markdown": p.read_text(encoding="utf-8", errors="replace") if p.exists() else "", "path": str(p)})
 
 
 @app.get("/api/content/readme")
 async def readme():
-    return ok({"markdown": (C.REPO_ROOT / "README.md").read_text()})
+    return ok({"markdown": (C.REPO_ROOT / "README.md").read_text(encoding="utf-8", errors="replace")})
 
 
 # --------------------------------------------------------------------------

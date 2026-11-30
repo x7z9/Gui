@@ -35,7 +35,7 @@ def load(case: str) -> G.Domain:
     p = case_dir(case) / DESC_NAME
     if p.exists():
         try:
-            return G.Domain.from_json(json.loads(p.read_text()))
+            return G.Domain.from_json(json.loads(p.read_text(encoding="utf-8", errors="replace")))
         except (ValueError, OSError, G.GeometryError):
             pass
     return default_domain(case)
@@ -169,7 +169,7 @@ def demo_blockmesh(case: str, divisions: list[int] | None = None) -> dict:
     the boundary patch *types* stay in the dict for OpenFOAM.
     """
     d = case_dir(case)
-    text = (d / "system" / "blockMeshDict").read_text()
+    text = (d / "system" / "blockMeshDict").read_text(encoding="utf-8", errors="replace")
     if divisions is None:
         # hex (0 1 2 3 4 5 6 7) (22 11 4) ...
         import re

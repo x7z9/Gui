@@ -145,7 +145,7 @@ def zoo() -> list[dict]:
     ]
     # models the user has trained here: the newest few, not every experiment ever
     try:
-        trained = json.loads((C.MODELS_DIR / "index.json").read_text())
+        trained = json.loads((C.MODELS_DIR / "index.json").read_text(encoding="utf-8", errors="replace"))
         trained = sorted(trained, key=lambda m: m.get("created") or 0, reverse=True)[:6]
         for m in trained:
             items.append({
@@ -193,7 +193,7 @@ SUGGESTED_HUB_MODELS = [
 
 def _hub_index() -> dict:
     try:
-        return json.loads(HUB_INDEX.read_text())
+        return json.loads(HUB_INDEX.read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return {"models": []}
 

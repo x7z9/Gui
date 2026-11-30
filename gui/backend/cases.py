@@ -161,7 +161,7 @@ def _read_meta(case: Path) -> dict:
     p = case / META_FILE
     if p.exists():
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8", errors="replace"))
         except Exception:
             return {}
     return {}
@@ -489,7 +489,7 @@ def write_file(case: str, rel: str, text: str) -> dict:
 
 def update_control(case: str, fields: dict) -> dict:
     p = case_path(case) / "system" / "controlDict"
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8", errors="replace")
     for k, v in fields.items():
         if k in ("solver", "application"):
             continue
@@ -503,7 +503,7 @@ def update_control(case: str, fields: dict) -> dict:
 def set_controller(case: str, controller: str) -> dict:
     """v14: `solver <module>` (older cases use `application <app>`)."""
     p = case_path(case) / "system" / "controlDict"
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8", errors="replace")
     text = caseio.set_entry(text, "solver", controller)
     if re.search(r"^\s*application\s+", text, re.M):
         text = caseio.set_entry(text, "application", controller)

@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
+from . import config as C
 from . import openfoam
 
 # ``pty`` does not exist on Windows.  The GUI is cross-platform; only the *shell*
@@ -111,7 +112,8 @@ class Terminal:
             shell_argv = ["bash", "-i"]
         self._proc = subprocess.Popen(
             shell_argv, cwd=self.cwd, env=env, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1,
+            **C.SUBPROCESS_TEXT,
             preexec_fn=os.setsid if not IS_WINDOWS else None,
         )
         threading.Thread(target=self._reader_loop_pipe, daemon=True).start()

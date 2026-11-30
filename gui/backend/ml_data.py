@@ -44,7 +44,7 @@ def _run_meta(run_dir: Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8", errors="replace"))
     except Exception:
         return {}
 

@@ -90,6 +90,25 @@ def code_only(text: str) -> str:
     return "\n".join(lines)
 
 
+def subprocess_check() -> list[str]:
+    """Every child process must be decoded as UTF-8, not the console code page.
+
+    On Windows subprocess.run(text=True) decodes with cp1252, so the frozen app
+    failed /api/version with "UnicodeDecodeError: 'charmap' codec can't decode byte
+    0x8f". One constant, C.SUBPROCESS_TEXT, is used at every call site.
+    """
+    problems = []
+    for path in sorted(BACK.glob("*.py")):
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if "text=True" in line and "SUBPROCESS_TEXT" not in line:
+                problems.append(f"{path.name}:{n}: text=True without an explicit encoding")
+            if re.search(r"read_text\(\)", line):
+                problems.append(f"{path.name}:{n}: read_text() without an encoding")
+            if "open(" in line and "encoding=" not in line and '"r"' in line:
+                problems.append(f"{path.name}:{n}: open() for reading without an encoding")
+    return problems
+
+
 def call_check() -> list[str]:
     problems = []
     for path in sorted(BACK.glob("*.py")):
@@ -111,13 +130,14 @@ def call_check() -> list[str]:
 
 
 def main() -> int:
-    problems = import_check() + call_check()
+    problems = import_check() + call_check() + subprocess_check()
     if problems:
         print(f"\n{len(problems)} problem(s) — this build cannot run on Windows:")
         for p in problems:
             print("  ✗", p)
         return 1
     print("the backend imports and runs without any POSIX-only API")
+    print("child process output is decoded as UTF-8 everywhere")
     return 0
 
 

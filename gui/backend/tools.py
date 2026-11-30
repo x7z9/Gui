@@ -62,7 +62,7 @@ def python_env_status() -> dict:
 def _importable(module: str, python: str) -> bool:
     try:
         p = subprocess.run([python, "-c", f"import {module}"], capture_output=True,
-                           timeout=25, text=True)
+                           timeout=25, **C.SUBPROCESS_TEXT)
         return p.returncode == 0
     except Exception:
         return False
@@ -106,7 +106,7 @@ def ensure_venv() -> dict:
     cmds = install_commands()["pythonVenv"]
     out = []
     for cmd in cmds:
-        p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+        p = subprocess.run(cmd, shell=True, capture_output=True, **C.SUBPROCESS_TEXT,
                            timeout=1800)
         out.append({"cmd": cmd, "code": p.returncode,
                     "out": (p.stdout + p.stderr)[-2000:]})

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import config as C
+from .config import SUBPROCESS_TEXT
 from . import openfoam
 
 MAX_LINES = 4000
@@ -119,7 +120,7 @@ class Runner:
     def _load_history(self) -> None:
         for meta_file in sorted(C.RUNS_DIR.glob("*/job.json")):
             try:
-                data = json.loads(meta_file.read_text())
+                data = json.loads(meta_file.read_text(encoding="utf-8", errors="replace"))
                 job = Job(
                     id=data["id"], kind=data.get("kind", "case"), title=data.get("title", ""),
                     cmd=data.get("cmd", []), cwd=data.get("cwd", ""), env={},
@@ -174,7 +175,7 @@ class Runner:
         try:
             proc = subprocess.Popen(
                 job.cmd, cwd=job.cwd, env=job.env, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, text=True, bufsize=1,
+                stderr=subprocess.STDOUT, bufsize=1, **SUBPROCESS_TEXT,
                 preexec_fn=os.setsid if os.name == "posix" else None,
             )
         except OSError as exc:
