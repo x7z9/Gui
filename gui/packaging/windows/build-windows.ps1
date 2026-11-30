@@ -77,7 +77,10 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
         -out $harvestObj $harvest
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $harvestObj)) { throw "candle.exe failed on harvest.wxs" }
     $lightLog = Join-Path $work "light.log"
-    & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension -sice:ICE61 -sice:ICE91 `
+    # per-user install: ICE38 (HKCU key path), ICE64 (user-profile RemoveFile) and
+    # ICE91 (per-profile copy) all assume a per-machine layout, so they are off.
+    & (Join-Path $wix "light.exe") -nologo -ext WixUIExtension `
+        -sice:ICE38 -sice:ICE64 -sice:ICE61 -sice:ICE91 `
         -out $msiFull $appObj $harvestObj 2>&1 | Tee-Object -FilePath $lightLog
     $lightCode = $LASTEXITCODE
     if ($lightCode -ne 0) {

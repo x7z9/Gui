@@ -99,6 +99,12 @@ for tool, out in (("candle.exe", "$appObj"), ("candle.exe", "$harvestObj"), ("he
     if "LASTEXITCODE" not in guard or "Test-Path" not in guard:
         errors.append(f"build-windows.ps1 does not verify {tool} (exit code and output file)")
 
+# The MSI is per-user by design; light must suppress the ICEs that assume otherwise.
+if 'InstallScope="perUser"' in wxs or 'LocalAppDataFolder' in wxs:
+    for ice in ("ICE38", "ICE64"):
+        if f"-sice:{ice}" not in ps1:
+            errors.append(f"build-windows.ps1: per-user MSI must suppress {ice}")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
