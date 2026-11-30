@@ -180,6 +180,7 @@ jobs:
             exit 1
           fi
       - name: Commit refreshed screenshots
+        if: github.ref == 'refs/heads/main'
         continue-on-error: true      # a fork PR has a read-only token; the artifact still exists
         run: |
           if [ -n "$(git status --porcelain docs/screenshots)" ]; then
