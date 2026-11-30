@@ -151,13 +151,29 @@ await shot('geometry');
 
 // render a real field and build the timeline so the shot shows results, not buttons
 await view('post');
+// Post defaults to the first case in the workspace, which may be an unmeshed
+// folder from an earlier run — pick the case this script actually solved.
+await page.evaluate((name) => {
+  const sel = document.querySelector('#case');
+  if (!sel) return;
+  const opt = [...sel.options].find((o) => o.value === name || o.textContent.trim() === name);
+  if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+}, CASE);
+await page.waitForTimeout(1200);
+if (job) {
+  await page.locator('#run').selectOption(String(job)).catch(() => console.warn('could not select the run'));
+  await page.waitForTimeout(600);
+}
 await press('#btn-load', 1500);
 await press('#btn-field', 0);
 await waitForResults(page, '#field-wrap img');       // the renderer on a slow CI box
 await press('#btn-timeline', 0);
 await waitForResults(page, '#time-wrap img');
 await press('#btn-ai', 0);                            // AI analysis cards
-await page.waitForTimeout(3000);
+await page.waitForSelector('.ai-card', { timeout: 90000 }).catch(() => console.warn('no AI cards'));
+await page.waitForFunction(() => document.querySelectorAll('.ai-card').length >= 6,
+  null, { timeout: 60000 }).catch(() => console.warn('fewer than six AI cards'));
+await page.waitForTimeout(600);
 await shot('post');
 
 // ---- one dark-theme shot ---------------------------------------------------
