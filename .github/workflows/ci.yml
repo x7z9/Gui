@@ -62,6 +62,9 @@ jobs:
           npm install --no-save jsdom ws
           node gui/smoke_frontend.mjs
 
+      - name: Terminal renderer (ANSI, CR rewrites)
+        run: node gui/tests/terminal_render.mjs
+
       - name: UI click-through
         run: node gui/smoke_ui.mjs
 
