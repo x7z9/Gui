@@ -183,7 +183,7 @@ mpirun --allow-run-as-root -np N foamRun -solver incompressibleFluid -parallel \
 |---|---|
 | Start | launches the job, attaches the charts and the console, opens the terminal |
 | Stop | SIGTERM to the process group, then SIGKILL after 4 s; job marked `stopped` |
-| reconstructPar | merges `processor*/` back into the case (also offered automatically after a parallel run) |
+| reconstructPar | merges `processor*/` back into the case. Ticking *reconstruct after parallel run* runs it automatically (as its own visible job) when the solver exits successfully; the button runs it by hand. |
 | foamToVTK | writes `VTK/` for ParaView |
 | download metrics CSV | the exact rows behind the chart |
 | will it finish soon? (ML) | predicts the final residual from the first iterations (needs ≥ 3 past runs) |

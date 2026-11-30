@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from . import caseio, config as C, openfoam
-from .runner import Runner
+from .runner import Job, Runner
 
 DEMO_BANNER = (
     "DEMO MODE — OpenFOAM is not installed/compiled on this machine, so the "
@@ -126,6 +126,16 @@ def start(case: str, runner: Runner, *, cores: int = 1, demo: bool | None = None
     job = runner.start(kind="solve", title=title, cmd=cmd, cwd=path, env=env,
                        case=path, meta=meta)
     _start_log_followers(job, path, runner)
+    if reconstruct and meta.get("mode") == "parallel":
+        # merging processor*/ is the usual last step of a parallel study; do it as its
+        # own visible job as soon as the solver exits successfully
+        def _then(j: Job) -> None:
+            if j.status != "done":
+                return
+            reconstruct_case(job.meta["case"], runner, cores or 2)
+            runner.bus.broadcast("joblog", {"jobId": job.id,
+                                            "line": "→ reconstructPar launched (merging processor folders)"})
+        job.on_exit = _then
     return job.summary()
 
 
@@ -206,6 +216,11 @@ def finalise_metrics(job_id: str) -> dict:
             dst.unlink()
         shutil.move(str(src), str(dst))
     return {"metrics": str(metrics_path(job_id))}
+
+
+def reconstruct_case(case: str, runner: Runner, cores: int = 4) -> dict:
+    """Alias kept for callers that want the job dict of reconstructPar."""
+    return reconstruct(case, runner, cores)
 
 
 def reconstruct(case: str, runner: Runner, cores: int = 4) -> dict:

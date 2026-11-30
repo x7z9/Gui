@@ -57,6 +57,7 @@ class Job:
     progress: float = 0.0
     time_now: Optional[float] = None
     time_end: Optional[float] = None
+    on_exit: Optional[object] = None      # optional callable(Job) after the process ends
     process: Optional[subprocess.Popen] = None
     _stop_requested: bool = False
 
@@ -196,6 +197,18 @@ class Runner:
         log.close()
         self._save(job)
         self._broadcast("job", {"event": "exit", **job.summary()})
+        self._run_hook(job)
+
+    def _run_hook(self, job: Job) -> None:
+        """Call ``job.on_exit`` once, after the exit event (reconstructPar & co)."""
+        hook = getattr(job, "on_exit", None)
+        job.on_exit = None
+        if hook is None:
+            return
+        try:
+            hook(job)
+        except Exception as exc:      # a hook must never take the server down
+            self._broadcast("joblog", {"jobId": job.id, "line": f"[hook failed] {exc}"})
 
     def _scan(self, job: Job, line: str) -> None:
         """Recognise OpenFOAM progress markers and update progress/time."""

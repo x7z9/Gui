@@ -105,9 +105,9 @@ python3 gui/smoke_terminal.py         # proves the dock is a real shell (cd, exp
 
 `python3 gui/selftest.py` covers 44 checks; `node gui/smoke_ui.mjs` presses 25
 buttons/pages worth of real UI. `gui/selftest.py` also has an `--engine openfoam`
-mode (54 checks) that asserts the *real*
-solver path (foamRun, `decomposePar` + `mpirun`, log parsing, `reconstructPar`,
-`foamToVTK`). Because the build sandbox cannot compile OpenFOAM, that mode is
+mode (55 checks) that asserts the *real*
+solver path (foamRun, `decomposePar` + `mpirun`, log parsing, the automatic
+`reconstructPar` after a parallel run, `foamToVTK`). Because the build sandbox cannot compile OpenFOAM, that mode is
 exercised against a stand-in prefix created by `gui/dev/fake_openfoam.py` —
 a set of shell scripts that emit OpenFOAM-shaped output, so the code under test
 is exactly the production code:

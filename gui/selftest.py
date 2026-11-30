@@ -298,7 +298,8 @@ def step_openfoam(job_unused=None):
     tl = (times or {}).get("times", [])
     check(len(tl) >= 2, f"time directories written ({tl})")
     # parallel + reconstruct
-    d2 = ok_data(post("/api/run/start", {"case": CASE, "cores": 2, "demo": False}))
+    d2 = ok_data(post("/api/run/start", {"case": CASE, "cores": 2, "demo": False,
+                                         "reconstruct": True}))
     if d2:
         j2 = d2["id"]
         check((d2.get("meta") or {}).get("mode") == "parallel", "2-core run uses decomposePar+mpirun",
@@ -312,9 +313,20 @@ def step_openfoam(job_unused=None):
         log = "\n".join((ok_data(get(f"/api/run/{j2}/log?tail=400")) or {}).get("lines", []))
         check("mesh decomposed" in log or "Decomposing" in log,
               "parallel run decomposed the mesh", log[:200])
+        auto = []
+        for _ in range(8):
+            recent = ok_data(get("/api/runs?limit=40")) or []
+            auto = [r for r in recent if (r.get("meta") or {}).get("step") == "reconstructPar"
+                    and (r.get("meta") or {}).get("case") == CASE
+                    and r.get("created", 0) >= (d2.get("created") or 0)]
+            if auto:
+                break
+            time.sleep(1.0)
+        check(bool(auto), "reconstructPar ran automatically after the parallel run",
+              str([r["title"] for r in recent])[:160])
         rc = ok_data(post(f"/api/run/{j2}/reconstruct", {}))
-        check(bool(rc), "reconstructPar launched", str(rc)[:120])
-        time.sleep(3)
+        check(bool(rc), "reconstructPar can also be launched by hand", str(rc)[:120])
+        time.sleep(2)
     # utilities on the case
     for app in ("foamToVTK", "checkMesh"):
         u = ok_data(post(f"/api/case/{CASE}/utility", {"app": app, "args": []}))
