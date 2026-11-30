@@ -115,6 +115,32 @@ for (const tab of tabs) {
     const blank = bytes < 400;
     if (blank) failures.push(`${tab}: rendered only ${bytes} bytes`);
     console.log(`  ${tab.padEnd(8)} ${String(bytes).padStart(6)} B  ${String(buttons).padStart(3)} buttons  ${Date.now() - t0} ms${blank ? '  ⚠ nearly empty' : ''}`);
+    // A view that only paints its first card is worse than one that fails loudly:
+    // the geometry studio once died on a scope error and still rendered "enough".
+    const must = { pre: ['#btn-geo-open'], post: ['#btn-ai', '#btn-zoo'], ml: ['#btn-zoo-load'] };
+    for (const sel of (must[tab] || [])) {
+      if (!host.querySelector(sel)) failures.push(`${tab}: ${sel} is missing`);
+    }
+    if (tab === 'pre' && host.querySelector('#btn-geo-open')) {
+      host.querySelector('#btn-geo-open').click();
+      await new Promise((r) => setTimeout(r, 2500));
+      for (const sel of ['#geo-addkind', '#geo-preview', '#geo-suggest', '#btn-geo-mesh']) {
+        if (!host.querySelector(sel)) failures.push(`geometry studio: ${sel} is missing`);
+      }
+      const kinds = host.querySelectorAll('#geo-addkind option').length;
+      if (!kinds) failures.push('geometry studio: no primitives to add');
+      const plan = host.querySelector('#geo-count')?.textContent || '';
+      if (!/cells/.test(plan)) failures.push(`geometry studio: no cell estimate (${plan})`);
+      console.log(`  ${tab.padEnd(8)} geometry studio: ${kinds} primitives, ${plan}`);
+    }
+    if (tab === 'post' && host.querySelector('#btn-ai')) {
+      // the AI panel is the headline feature of this tab: it must produce cards
+      host.querySelector('#btn-ai').click();
+      await new Promise((r) => setTimeout(r, 6000));
+      const cards = host.querySelectorAll('.ai-card').length;
+      if (!cards) failures.push('post: the AI analysis produced no cards');
+      else console.log(`  ${tab.padEnd(8)} ai analysis: ${cards} cards`);
+    }
   } catch (e) {
     failures.push(`${tab}: ${e.message}`);
     console.log(`  ${tab.padEnd(8)} FAILED: ${e.message}`);

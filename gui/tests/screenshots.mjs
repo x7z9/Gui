@@ -123,16 +123,25 @@ for (let i = 0; i < 60; i += 1) {
   if (r?.data?.has_mesh && (r.data.times || []).length > 2) break;
   await sleep(1000);
 }
-await view('post');
-// render a real field and build the timeline so the shot shows results, not buttons
-// open the geometry studio on Prepare so the gallery shows the visual mesher
+// ---- the geometry studio: a real preview, a real suggestion, a real mesh ----
 await view('pre');
 await page.waitForTimeout(1200);
-await press('#btn-geo-open', 0);
+await press('#btn-geo-open', 1200);
 await press('#btn-geo-mesh', 0);
-await page.waitForTimeout(2500);
+for (let i = 0; i < 40; i += 1) {                  // wait for the preview bitmap
+  const has = await page.locator('#geo-preview').evaluate((el) => el.complete && el.naturalWidth > 100)
+    .catch(() => false);
+  if (has) break;
+  await sleep(500);
+}
+await page.waitForTimeout(800);
+if (!(await page.locator('#geo-preview').evaluate((el) => el.complete && el.naturalWidth > 100).catch(() => false))) {
+  console.error('geometry preview never rendered');
+  process.exitCode = 1;
+}
 await shot('geometry');
 
+// render a real field and build the timeline so the shot shows results, not buttons
 await view('post');
 await press('#btn-load', 1500);
 await press('#btn-field', 0);

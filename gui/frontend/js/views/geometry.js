@@ -11,6 +11,7 @@ const MODES = [['surface', 'surfaces'], ['solid', 'cut-away'], ['voxels', 'fluid
 export async function geometryStudio(host, caseName) {
   let dom = null;
   let plan = null;
+  let primitives = {};
   let state = { mode: 'surface', azimuth: -55, elevation: 22, level: 2, layers: 3,
                 budget: 600000, snappy: true, selected: null };
 
@@ -21,7 +22,8 @@ export async function geometryStudio(host, caseName) {
       api.get('/api/geometry/templates').catch(() => []),
     ]);
     dom = g.domain;
-    host.innerHTML = layout(g.primitives || {}, tpl || [], g.hasDescription);
+    primitives = g.primitives || {};
+    host.innerHTML = layout(primitives, tpl || [], g.hasDescription);
   } catch (e) {
     host.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`;
     return;
@@ -297,7 +299,7 @@ function layout(primitives, templates) {
     <div class="card">
       <h2>3 · Look at it</h2>
       <div class="btn-row" id="geo-mode" style="margin-bottom:8px"></div>
-      <div class="img-tile"><img id="geo-preview" alt="geometry preview" style="width:100%;border-radius:8px"></div>
+      <div class="img-tile" style="align-self:flex-start"><img id="geo-preview" alt="geometry preview" style="width:100%;border-radius:8px"></div>
       <div class="inline" style="margin-top:10px;align-items:end">
         <div class="field" style="flex:1"><label>Azimuth</label>
           <input id="geo-az" type="range" min="-180" max="180" step="5" value="-55"></div>
