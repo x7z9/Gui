@@ -54,6 +54,7 @@ if (-not $wix) {
 }
 if (-not $wix -and (Test-Path "$env:WIX\bin\candle.exe")) { $wix = "$env:WIX\bin" }
 if (-not $wix -and (Test-Path "build/wix-bin")) { $wix = (Resolve-Path "build/wix-bin").Path }
+Write-Host "wix: $(if ($wix) { $wix } else { 'not found' })"
 if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
   $msi = Join-Path $out "FoamFlow-Studio-$version-x64.msi"
   # absolute, because light.exe runs from $PSScriptRoot below
@@ -95,7 +96,7 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
   Write-Warning "WiX not found: skipping the MSI (install the WiX toolset, or set WIXBIN). The zip and the folder build are complete."
 }
 # checksums, same convention as the Linux release
-$files = @(Get-ChildItem $out -Include *.zip,*.msi -File)
+$files = @(Get-ChildItem -Path (Join-Path $out "*") -Include *.zip,*.msi -File)
 if (-not $files) { throw "nothing was built in $out" }
 if ($files) {
   $lines = $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }

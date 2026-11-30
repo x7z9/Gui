@@ -105,6 +105,11 @@ if 'InstallScope="perUser"' in wxs or 'LocalAppDataFolder' in wxs:
         if f"-sice:{ice}" not in ps1:
             errors.append(f"build-windows.ps1: per-user MSI must suppress {ice}")
 
+# -Include is inert without a wildcard path: that made the checksum step see no files
+for m in re.finditer(r"Get-ChildItem[^\n]*-Include", ps1):
+    if '\\*' not in m.group(0) and '*' not in m.group(0).split('-Include')[0]:
+        errors.append("build-windows.ps1: Get-ChildItem -Include needs a wildcard path")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
