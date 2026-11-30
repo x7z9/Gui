@@ -348,3 +348,26 @@ pre.log .dim { color: #7f93a8; }
 .md table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .md th, .md td { border: 1px solid var(--line); padding: 6px 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ------------------------------------------------------------------ AI cards */
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+.ai-card {
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px;
+  background: var(--panel-2);
+}
+.ai-card.off { opacity: .82; border-style: dashed; }
+.ai-card .tbl td { padding: 3px 6px; }
+.ok-text { color: var(--ok, #17864a); }
+.bad-text { color: var(--bad, #c0392b); }
+
+/* --------------------------------------------------------------- geometry */
+.geo-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--line); margin-bottom: 6px; cursor: pointer; background: var(--panel-2);
+}
+.geo-row.sel { outline: 2px solid var(--accent); }
+.geo-swatch {
+  width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700;
+}
+#geo-preview { min-height: 240px; background: var(--panel-2); }

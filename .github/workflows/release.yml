@@ -16,6 +16,7 @@ jobs:
   publish:
     name: Build and publish Linux artifacts
     runs-on: ubuntu-24.04
+    needs: [windows]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -51,9 +52,16 @@ jobs:
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppDir" \
             "dist/FoamFlow-Studio-${VERSION}-x86_64.AppImage"
 
+      - name: Fetch the Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-builds
+          path: dist/windows
+
       - name: Release checklist sanity
         run: |
           test -s dist/SHA256SUMS
+          ls -l dist/windows || echo "no Windows artifacts (the windows job failed)"
           grep -q "CHANGELOG" /dev/null || true
           echo "artifacts:"; ls -l dist
 
@@ -71,4 +79,70 @@ jobs:
             dist/*.deb
             dist/*.AppDir.tar.gz
             dist/*.AppImage
+            dist/windows/*.zip
+            dist/windows/*.msi
             dist/SHA256SUMS
+
+
+  windows:
+    name: Build the Windows application (exe + MSI)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi "uvicorn[standard]" numpy scipy pandas matplotlib scikit-learn pyinstaller
+
+      - name: Smoke-test the backend before freezing it
+        shell: pwsh
+        run: |
+          $p = Start-Process python -ArgumentList "-m","uvicorn","gui.backend.server:app","--host","127.0.0.1","--port","8010" -PassThru
+          $ok = $false
+          foreach ($i in 1..60) {
+            try { Invoke-RestMethod "http://127.0.0.1:8010/api/health" | Out-Null; $ok = $true; break }
+            catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $ok) { throw "the server did not come up on Windows" }
+          Invoke-RestMethod "http://127.0.0.1:8010/api/geometry/templates" | Out-Null
+          Stop-Process -Id $p.Id -Force
+
+      - name: Build the folder app, the zip and the MSI
+        shell: pwsh
+        run: ./gui/packaging/windows/build-windows.ps1 -OutDir dist/windows
+
+      - name: Prove the frozen app starts and serves the GUI
+        shell: pwsh
+        run: |
+          $exe = "dist/foamflow/foamflow.exe"
+          if (-not (Test-Path $exe)) { throw "foamflow.exe was not produced" }
+          $env:FOAMFLOW_WORKSPACE = "$env:RUNNER_TEMP\ff-workspace"
+          $p = Start-Process $exe -ArgumentList "--serve","--port","8011" -PassThru -NoNewWindow
+          $ok = $false
+          foreach ($i in 1..90) {
+            try {
+              $h = Invoke-RestMethod "http://127.0.0.1:8011/api/health"
+              $v = Invoke-RestMethod "http://127.0.0.1:8011/api/version"
+              if ($h.ok -and $v.ok) { $ok = $true; break }
+            } catch { Start-Sleep -Seconds 1 }
+          }
+          $page = Invoke-WebRequest "http://127.0.0.1:8011/" -UseBasicParsing
+          if ($page.Content -notmatch "FoamFlow") { throw "the frozen app served something odd" }
+          if (-not $ok) { throw "the frozen app did not answer /api/health" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "frozen app OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: |
+            dist/windows/*.zip
+            dist/windows/*.msi
+            dist/windows/SHA256SUMS
+          if-no-files-found: warn

@@ -331,6 +331,43 @@ class Sampler:
         return np.asarray(idx).reshape(xs.shape)
 
 
+def sample_field(case: Path, name: str, time: float | None = None,
+                 component: str = "mag", width: int = 220, height: int = 160) -> dict:
+    """The field as a small 2-D array — the input for upscaling and analyses.
+
+    Same path as ``render_field`` (mesh → nearest cell → grid) but returns the
+    numbers instead of a picture, so the AI analysis works on what is really in
+    the case rather than on the PNG.
+    """
+    _require_numpy()
+    mesh = load_mesh(case)
+    field = read_field(case, name, time)
+    vals = field.get("values")
+    if vals is None or field.get("uniform"):
+        raise ValueError(f"{name} has no per-cell values at this time "
+                         "(boundary-only field: pick a later time)")
+    if vals.ndim == 2:
+        comp = {"x": vals[:, 0], "y": vals[:, 1], "z": vals[:, 2],
+                "mag": np.sqrt((vals ** 2).sum(axis=1))}
+        data_vals = comp.get(component, comp["mag"])
+    else:
+        data_vals = vals
+    sampler = Sampler(mesh)
+    ax, ay = sampler.ax, sampler.ay
+    lo, hi = mesh["bounds"]
+    pad = 0.02 * max(hi - lo)
+    w = max(24, min(240, int(width)))
+    h = max(24, min(240, int(height)))
+    X, Y = np.meshgrid(np.linspace(lo[ax] - pad, hi[ax] + pad, w),
+                       np.linspace(lo[ay] - pad, hi[ay] + pad, h))
+    idx = sampler.nearest(X, Y)
+    data = data_vals[np.asarray(idx).ravel()].reshape(h, w)
+    return {"values": data, "width": w, "height": h,
+            "min": float(np.nanmin(data)), "max": float(np.nanmax(data)),
+            "mean": float(np.nanmean(data)), "cells": mesh["nCells"],
+            "axes": ["xyz"[ax], "xyz"[ay]]}
+
+
 def render_field(case: Path, name: str, time: float | None = None,
                  component: str = "mag", out_dir: Path | None = None,
                  width: int = 900, height: int = 640) -> dict:

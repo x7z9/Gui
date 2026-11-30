@@ -67,10 +67,33 @@ REQUIRED = {"uvicorn": "uvicorn", "fastapi": "fastapi"}
 BOOTSTRAP_PACKAGES = ["fastapi>=0.110", "uvicorn>=0.27"]
 
 
+IS_WINDOWS = os.name == "nt"
+
+
+def _data_dir() -> Path:
+    """Per-user data directory, on every platform.
+
+    Windows uses %LOCALAPPDATA%, macOS ~/Library/Application Support, and the XDG
+    path elsewhere — the same rule the Qt/pywebview apps follow, so an uninstall
+    that cleans one of them cleans the others.
+    """
+    if IS_WINDOWS:
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "FoamFlow Studio"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "FoamFlow Studio"
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "foamflow-studio"
+
+
+def _venv_python(venv: Path) -> Path:
+    """A venv's interpreter: bin/python on POSIX, Scripts/python.exe on Windows."""
+    return venv / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
+
+
 def _private_venv() -> Path:
     """Where a self-bootstrapped environment lives (per user, per app)."""
-    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return Path(os.environ.get("FOAMFLOW_VENV", base / "foamflow-studio" / ".venv"))
+    return Path(os.environ.get("FOAMFLOW_VENV", _data_dir() / ".venv"))
 
 
 def _bootstrap() -> str | None:
@@ -85,7 +108,7 @@ def _bootstrap() -> str | None:
     if os.environ.get("FOAMFLOW_NO_AUTOINSTALL"):
         return None
     venv = _private_venv()
-    py = venv / "bin" / "python"
+    py = _venv_python(venv)
     try:
         if not py.exists():
             print(f"first run: creating a private environment in {venv} …", flush=True)
@@ -105,11 +128,20 @@ def _bootstrap() -> str | None:
 
 
 def _reexec(python: str, argv: list[str]) -> None:
-    """Restart the launcher inside the bootstrapped environment."""
-    os.execv(python, [python, "-c",
-                      "import sys; sys.path.insert(0, sys.argv[1]); "
-                      "from foamflow.cli import main; sys.exit(main(sys.argv[2:]))",
-                      str(HERE.parent), *argv])
+    """Restart the launcher inside the bootstrapped environment.
+
+    ``os.execv`` exists on Windows but does not really replace the process (the
+    console stays attached to the old one and Ctrl-C lands in the wrong place), so
+    there we spawn and forward the exit code instead.
+    """
+    cmd = [python, "-c",
+           "import sys; sys.path.insert(0, sys.argv[1]); "
+           "from foamflow.cli import main; sys.exit(main(sys.argv[2:]))",
+           str(HERE.parent), *argv]
+    if IS_WINDOWS:
+        sys.stdout.flush(); sys.stderr.flush()
+        raise SystemExit(subprocess.call(cmd))
+    os.execv(python, cmd)
 
 
 def _missing_deps() -> list[str]:
@@ -132,8 +164,9 @@ def serve(host: str, port: int, token: str | None):
             return
         print(f"FoamFlow Studio cannot start: missing {', '.join(missing)}.\n"
               f"  pip install {' '.join(missing)}      # or: pip install 'foamflow-studio'\n"
-              f"  Debian/Ubuntu: sudo apt install python3-fastapi python3-uvicorn",
-              file=sys.stderr)
+              + ("  Windows: py -m pip install fastapi uvicorn\n" if IS_WINDOWS else
+                 "  Debian/Ubuntu: sudo apt install python3-fastapi python3-uvicorn\n"),
+              file=sys.stderr, end="")
         return
     import uvicorn
     from backend.server import app

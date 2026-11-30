@@ -67,6 +67,10 @@ export async function renderSolver(params = {}) {
           <div class="kpi"><div class="label">kinetic energy</div><div class="value" data-k="ke">—</div></div>
         </div>
         <div class="bar" style="margin:12px 0"><i id="progress"></i></div>
+        <div class="forecast" id="forecast">
+          <span class="chip" id="fc-verdict">forecast: waiting for residuals</span>
+          <span class="small muted" id="fc-detail"></span>
+        </div>
         <canvas id="chart-res" style="width:100%"></canvas>
         <canvas id="chart-time" style="width:100%;margin-top:10px"></canvas>
         <div class="btn-row" style="margin-top:10px">
@@ -167,6 +171,23 @@ export async function renderSolver(params = {}) {
 
   // live events
   on('joblog', (p) => { if (p.jobId === currentJob) appendLog(p.line); });
+  on('prediction', (p) => {
+    if (p.jobId !== currentJob) return;
+    const f = p.forecast || {};
+    const verdict = view.querySelector('#fc-verdict');
+    if (!verdict) return;
+    if (!f.available) { verdict.textContent = `forecast: ${f.why || 'learning…'}`; return; }
+    const cls = f.verdict?.startsWith('will') || f.verdict?.startsWith('converged') ? 'ok' : 'miss';
+    verdict.className = `chip ${cls}`;
+    verdict.textContent = `forecast: ${f.verdict}`;
+    const bits = [];
+    if (f.iterationsRemaining) bits.push(`${f.iterationsRemaining} iterations left`);
+    if (f.etaSeconds != null) bits.push(`≈ ${fmt.dur(f.etaSeconds)}`);
+    bits.push(`confidence ${f.confidence}`);
+    if (p.anomaly && !p.anomaly.clean) bits.push(`⚠ ${p.anomaly.story}: ${p.anomaly.flags.map((x) => x.field).join(', ')}`);
+    if (p.final) bits.push(`run ${p.status}`);
+    view.querySelector('#fc-detail').textContent = bits.join(' · ');
+  });
   on('metrics', (p) => {
     if (p.jobId !== currentJob) return;
     const rows = state.metrics.get(currentJob) || [];
@@ -178,6 +199,11 @@ export async function renderSolver(params = {}) {
     view.querySelector('#btn-stop').disabled = !(p.status === 'running' || p.status === 'starting');
     if (p.event === 'exit') {
       appendLog(`→ finished: ${p.status}${p.error ? ' (' + p.error + ')' : ''}`);
+      api.get(`/api/predict/live/${currentJob}`).then((r) => {
+        const f = r.forecast || {};
+        const el = view.querySelector('#fc-detail');
+        if (el && f.available) el.textContent = `final forecast was: ${f.verdict}`;
+      }).catch(() => {});
       drawCharts(currentJob); updateKpis(state.metrics.get(currentJob) || []);
       toast(`${p.title}: ${p.status}`, p.status === 'failed' ? 'bad' : 'good');
     }
@@ -199,6 +225,8 @@ export async function renderSolver(params = {}) {
       setDock(true);
       await ensureTerminal().catch(() => {});
       toast(`Started ${job.title}`, 'good');
+      // ask the server to push forecasts over the websocket for this run
+      api.post(`/api/predict/watch/${job.id}`, {}).catch(() => {});
       state.metrics.set(job.id, []);
       drawCharts(job.id);
     } catch (e) { toast(e.message, 'bad'); }
@@ -244,6 +272,27 @@ export async function renderSolver(params = {}) {
   };
   view.querySelector('#btn-ml').onclick = async () => {
     if (!currentJob) return toast('No run selected', 'bad');
+    // A running job has a better answer than a trained model: its own residuals.
+    try {
+      const live = await api.get(`/api/predict/live/${currentJob}`);
+      const f = live.forecast || {};
+      if (f.available) {
+        modal('Will it finish soon?', h(`<div>
+          <p style="margin-top:0"><b>${esc(f.verdict)}</b> — ${f.iterationsRemaining}
+          iterations left${f.etaSeconds != null ? `, ≈ ${fmt.dur(f.etaSeconds)}` : ''}
+          <span class="chip">confidence ${esc(f.confidence)}</span></p>
+          <table class="tbl"><tbody>
+            ${Object.entries(f.fields || {}).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td>
+              <td>${fmt.num(v.lastResidual, 3)}</td><td>${esc(v.status)}</td>
+              <td class="small muted">slope ${v.slope} · R² ${v.r2}</td></tr>`).join('')}
+          </tbody></table>
+          <div class="small muted" style="margin-top:8px">${esc(f.caveat)}</div>
+          ${live.anomaly && !live.anomaly.clean ? `<div class="why" style="margin-top:8px">
+            ${esc(live.anomaly.story)}: ${esc(live.anomaly.flags.map((x) => x.field).join(', '))}</div>` : ''}
+        </div>`));
+        return;
+      }
+    } catch { /* no live metrics: fall back to the trained model */ }
     try {
       const r = await api.get(`/api/ml/early-stop?runId=${currentJob}`);
       if (r.available === false) toast(r.reason, 'bad');

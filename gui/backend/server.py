@@ -24,7 +24,8 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import caseio, cases, config as C, dumps, geometry, meshing, ml, openfoam, post, security, simulate, tools
+from . import (analysis, caseio, cases, config as C, dumps, geometry, meshing, ml,
+               model_zoo, openfoam, post, predict, security, simulate, tools)
 from .bus import Bus
 
 # --------------------------------------------------------------------------
@@ -138,8 +139,11 @@ def ok(data) -> JSONResponse:
     return JSONResponse({"ok": True, "data": data})
 
 
-def err(message: str, status: int = 400) -> JSONResponse:
-    return JSONResponse({"ok": False, "error": message}, status_code=status)
+def err(message: str, status: int = 400, hint: str | None = None) -> JSONResponse:
+    body = {"ok": False, "error": message}
+    if hint:
+        body["hint"] = hint
+    return JSONResponse(body, status_code=status)
 
 
 @app.exception_handler(Exception)
@@ -1005,6 +1009,154 @@ async def ml_dataset():
 def ml_data_overview():
     from .ml_data import dataset_overview
     return dataset_overview()
+
+
+# --------------------------------------------------------------------------
+# model zoo (pretrained / Hub models) — list, install hints, pull, infer
+# --------------------------------------------------------------------------
+@app.get("/api/ml/zoo")
+async def ml_zoo():
+    return ok({"models": model_zoo.zoo(), "backends": model_zoo.backends(),
+               "suggested": model_zoo.suggested(),
+               "hubDir": str(model_zoo.HUB_DIR)})
+
+
+@app.post("/api/ml/zoo/pull")
+async def ml_zoo_pull(payload: dict):
+    """Download a model, or register a local .onnx file.  Never installs packages."""
+    model_id = (payload.get("id") or "").strip()
+    if not model_id:
+        return err("give a model id (a Hugging Face repo, or onnx:/path/to/file.onnx)")
+    res = model_zoo.pull(model_id, repo=payload.get("repo"),
+                         backend=payload.get("backend", "huggingface_hub"))
+    return ok(res) if res.get("ok") else err(res.get("error", "pull failed"),
+                                             hint=res.get("hint"))
+
+
+@app.post("/api/ml/zoo/remove")
+async def ml_zoo_remove(payload: dict):
+    return ok(model_zoo.remove(payload.get("id", "")))
+
+
+@app.post("/api/ml/zoo/infer")
+async def ml_zoo_infer(payload: dict):
+    """Run a pulled ONNX model on one feature vector."""
+    model_id = payload.get("id", "")
+    entry = next((m for m in model_zoo._hub_index()["models"] if m["id"] == model_id), None)
+    if not entry or not entry.get("file"):
+        return err("that model is not a local .onnx file — pull it first")
+    try:
+        return ok(model_zoo.infer_onnx(Path(entry["file"]),
+                                       [float(x) for x in payload.get("features", [])]))
+    except Exception as exc:
+        return err(f"{type(exc).__name__}: {exc}")
+
+
+# --------------------------------------------------------------------------
+# analyses (post-processing questions answered with numbers)
+# --------------------------------------------------------------------------
+@app.get("/api/case/{name}/analysis")
+async def case_analysis(name: str, what: str = "all", field: str = "U",
+                        component: str = "mag", time: float | None = None):
+    try:
+        return ok(analysis.analyse(name, what, field=field, component=component, time=time))
+    except FileNotFoundError as exc:
+        return err(str(exc))
+
+
+@app.get("/api/case/{name}/analysis/{what}")
+async def case_analysis_one(name: str, what: str, field: str = "U",
+                            component: str = "mag", time: float | None = None,
+                            speed: float | None = None, nu: float | None = None):
+    try:
+        return ok(analysis.analyse(name, what, field=field, component=component,
+                                   time=time, speed=speed, nu=nu)["analyses"].get(
+                                       what, {"available": False, "why": "unknown analysis"}))
+    except FileNotFoundError as exc:
+        return err(str(exc))
+
+
+@app.post("/api/case/{name}/analysis/upscale")
+async def case_upscale(name: str, payload: dict | None = None):
+    """Field super-resolution preview: coarse sample → fine grid, as a PNG."""
+    payload = payload or {}
+    try:
+        s = dumps.sample_field(C.CASES_DIR / name, payload.get("field", "U"),
+                               payload.get("time"), component=payload.get("component", "mag"),
+                               width=110, height=80)
+        up = model_zoo.upscale_field(s["values"], s["width"], s["height"],
+                                     factor=int(payload.get("factor", 3)))
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        key = f"{name}_{payload.get('field', 'U')}_{int(time.time())}"
+        out = (C.WORKSPACE / "renders") / f"upscale_{key}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+        axes[0].imshow(s["values"], origin="lower", cmap="viridis")
+        axes[0].set_title(f"native sample {s['width']}×{s['height']}")
+        axes[1].imshow(up["values"], origin="lower", cmap="viridis")
+        axes[1].set_title(f"upscaled ×{up['factor']} ({up['shape'][0]}×{up['shape'][1]})")
+        for a in axes:
+            a.set_xticks([]); a.set_yticks([])
+        fig.tight_layout()
+        fig.savefig(out, dpi=110)
+        plt.close(fig)
+        return ok({"url": f"/api/file?path={out}", "file": str(out), **{
+            k: v for k, v in up.items() if k != "values"}})
+    except Exception as exc:
+        return err(str(exc))
+
+
+# --------------------------------------------------------------------------
+# live prediction (surrogate + forecast + anomaly watch)
+# --------------------------------------------------------------------------
+@app.get("/api/predict/live/{job_id}")
+async def predict_live(job_id: str, target: float = 1e-4):
+    rows = predict.history_windows(job_id)
+    if not rows:
+        return err("no live metrics for this job (it may have finished, or it is not "
+                   "a solver run)")
+    job = get_runner().get(job_id)
+    spi = None
+    if job and job.started and rows:
+        spi = max(1e-3, (time.time() - job.started) / max(1, len(rows)))
+    return ok({"jobId": job_id,
+               "forecast": predict.live_forecast(rows, target=target, seconds_per_iteration=spi),
+               "anomaly": predict.anomaly(rows),
+               "points": len(rows)})
+
+
+@app.post("/api/predict/watch/{job_id}")
+async def predict_watch(job_id: str, payload: dict | None = None):
+    """Start a background watcher that pushes forecasts for this job."""
+    payload = payload or {}
+    job = get_runner().get(job_id)
+    if not job:
+        return err("no such job")
+    if job.status not in ("running", "starting"):
+        return err(f"job {job_id} is {job.status}; live prediction needs a running job")
+    w = predict.watch(bus, get_runner(), job_id,
+                      interval=float(payload.get("interval", 3.0)),
+                      target=float(payload.get("target", 1e-4)))
+    return ok({"watching": job_id, "interval": w.interval, "target": w.target})
+
+
+@app.get("/api/predict/surrogate/{case}")
+async def predict_surrogate(case: str, model: str | None = None):
+    return ok(predict.surrogate(case, model))
+
+
+@app.get("/api/predict/yplus")
+async def predict_yplus(first_layer: float, speed: float = 1.0, nu: float = 1e-5,
+                        length: float = 1.0, target: float | None = 1.0):
+    return ok(model_zoo.first_cell_yplus(first_layer, speed, nu, length, target))
+
+
+@app.get("/api/predict/drag")
+async def predict_drag(reynolds: float, area: float = 1.0,
+                       reference_area: float | None = None, shape: str = "bluff"):
+    return ok(model_zoo.drag_prior(reynolds, area, reference_area, shape))
 
 
 @app.get("/api/ml/models")
