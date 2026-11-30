@@ -61,7 +61,7 @@ solver.
 ## Verification (all run in CI)
 
 ```
-44 API checks            python3 gui/selftest.py          (56 against a stand-in OpenFOAM)
+47 API checks            python3 gui/selftest.py          (56 against a stand-in OpenFOAM)
 25 UI checks             node gui/smoke_ui.mjs
  9 front-end renders     node gui/smoke_frontend.mjs      (clicks into the studio and the AI panel)
 11 terminal checks       python3 gui/smoke_terminal.py

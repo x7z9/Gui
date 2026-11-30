@@ -150,6 +150,39 @@ def step_boundary_and_mesh():
     check(bool(p), "mesh pipeline steps listed", str(p)[:120])
 
 
+def step_mesh_field_agreement():
+    """Re-mesh a case in the studio, then solve: the fields must still line up.
+
+    The demo solver writes one value per cell, so it has to own the mesh; when it
+    did not, a 1,080-cell studio mesh sat under 2,304 field values and the field
+    pane answered with an index error three pages away from the cause.
+    """
+    name = f"{CASE}Remesh"
+    d = ok_data(post("/api/cases", {"kind": "preview", "name": name,
+                                    "description": "mesh agreement", "controller": "incompressibleFluid"}))
+    if not d:
+        return
+    mesh = ok_data(post(f"/api/case/{name}/geometry/mesh", {"level": 1}))
+    check(bool(mesh) and mesh.get("cells"), "geometry studio meshed the case",
+          str(mesh)[:120])
+    started = ok_data(post("/api/run/start", {"case": name, "demo": True}))
+    if not started:
+        return
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        run = ok_data(get(f"/api/run/{started['id']}"))
+        if run and run.get("status") not in ("running", "starting", "stopping"):
+            break
+        time.sleep(1.0)
+    field = ok_data(get(f"/api/post/field?case={name}&field=U&component=mag"))
+    check(bool(field) and field.get("url"), "field map after a re-mesh + solve", str(field)[:140])
+    analysis = ok_data(get(f"/api/case/{name}/analysis?field=U&component=mag"))
+    card = (analysis or {}).get("analyses", {}).get("field", {})
+    check(bool(card.get("available")), "field statistics after a re-mesh + solve",
+          str(card.get("why") or card)[:140])
+    req("DELETE", f"/api/cases/{name}")
+
+
 def step_run():
     d = ok_data(post("/api/run/start", {"case": CASE, "cores": 1, "demo": True}))
     if not d:
@@ -421,6 +454,7 @@ def main() -> int:
         step_ml()
         step_terminal()
         step_utility()
+        step_mesh_field_agreement()
         if args.engine == "openfoam":
             step_openfoam()
         asyncio.run(step_websocket())

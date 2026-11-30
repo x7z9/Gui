@@ -187,7 +187,7 @@ python3 gui/tests/test_release.py --all # installs each artifact and drives it e
 python3 gui/tests/security_audit.py     # CSRF, DNS rebinding, path escapes, floods
 python3 gui/check_frontend.py         # syntax, import/export and DOM-id consistency
 node    gui/smoke_frontend.mjs        # renders all nine pages in jsdom
-python3 gui/selftest.py               # 44 API checks: case → mesh → run → post → ML → terminal
+python3 gui/selftest.py               # 47 API checks: case → mesh → run → post → ML → terminal
 node    gui/smoke_ui.mjs              # clicks the real buttons and verifies the effect
 python3 gui/smoke_terminal.py         # proves the dock is a real shell (cd, export, Ctrl-C)
 ```

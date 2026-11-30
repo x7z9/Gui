@@ -59,6 +59,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   simulation time. The forecast uses the iteration/step column when it exists.
 - `POST /api/predict/watch/{job}` returned a second watcher that doubled the
   websocket traffic; watchers are now keyed by job.
+- **The demo solver and the GUI disagreed about the mesh.** The demo solver wrote
+  one field value per cell of its own 48 × 48 grid but kept whatever polyMesh the
+  geometry studio had built, so after re-meshing (1,080 cells) the fields still had
+  2,304 values and the field pane, the timeline and the field-statistics card all
+  indexed past the end of the array. The solver now rewrites the mesh to match its
+  own grid and says so in the log, and `dumps` refuses a mismatched field with a
+  sentence that names the cause instead of an index error.
 - Post-process says "create a case first" instead of requesting
   `undefined/analysis`, and Prepare falls back to the first real case when the
   remembered case was deleted.

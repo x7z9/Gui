@@ -254,6 +254,20 @@ def write_field(case: Path, t: float, name: str, values: np.ndarray, is_vector: 
     (tdir / name).write_text(text)
 
 
+def _existing_cells(case: Path) -> int | None:
+    """Cell count of the polyMesh already in the case, if there is one."""
+    import re
+    owner = case / "constant" / "polyMesh" / "owner"
+    if not owner.exists():
+        return None
+    try:
+        text = owner.read_text(errors="replace")
+    except OSError:
+        return None
+    m = re.search(r"nCells\s+(\d+)\s*;", text)
+    return int(m.group(1)) if m else None
+
+
 def write_monitor(case: Path, rows: list[tuple], solution: dict | None = None) -> None:
     """Write the numbers a real case would get from its function objects.
 
@@ -344,10 +358,18 @@ def main(argv: list[str] | None = None) -> int:
     print("Physics: u = sin(x)cos(y)e^(-2νt), v = -cos(x)sin(y)e^(-2νt)  [exact solution]\n")
 
     solver = TaylorGreenSolver(nx=args.grid, ny=args.grid, re=re_)
-    if not (case / "constant" / "polyMesh" / "points").exists():
+    # The field this solver writes has exactly nx*ny values.  Whatever polyMesh is
+    # already in the case (built by the geometry studio, say) may have a different
+    # cell count, and then every sampler that pairs the field with the mesh indexes
+    # off the end of the array.  Own the mesh: rewrite it to match, and say so.
+    existing = _existing_cells(case)
+    if existing != solver.nx * solver.ny:
         mesh = write_polymesh(case, args.grid, args.grid)
+        why = ("no mesh in this case yet" if existing is None else
+               f"the case had a {existing:,}-cell mesh, which does not match this "
+               f"solver's {args.grid} × {args.grid} grid")
         print(f"Mesh written: {mesh['nCells']} cells, {mesh['nFaces']} faces, "
-              f"{mesh['nPoints']} points, patches {mesh['patches']}\n")
+              f"{mesh['nPoints']} points, patches {mesh['patches']} ({why})\n")
     emit = open(args.emit, "a", buffering=1) if args.emit else None
     events = open(args.events, "a", buffering=1) if args.events else None
     pace = float(os.environ.get("FOAMGUI_DEMO_STEP_DELAY", "0.09"))

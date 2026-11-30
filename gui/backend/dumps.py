@@ -291,6 +291,27 @@ def _project_axes(mesh: dict) -> tuple[int, int]:
     return int(order[0]), int(order[1])
 
 
+def _check_field_matches_mesh(name: str, data_vals, mesh: dict) -> None:
+    """Refuse to index a field written for a different mesh.
+
+    Re-meshing a case that already has results is a normal thing to do (that is
+    exactly what the geometry studio's blockMesh button does).  The old time
+    folders then hold fewer values than the new polyMesh has cells, and the
+    nearest-cell sampler would wander off the end of the array — which used to
+    surface as ``index 2304 is out of bounds for axis 0 with size 2304`` three
+    panels away from the cause.
+    """
+    n_cells = int(mesh.get("nCells", 0) or 0)
+    n_vals = int(np.asarray(data_vals).shape[0])
+    if n_cells and n_vals != n_cells:
+        raise ValueError(
+            f"{name} has {n_vals:,} values but the mesh has {n_cells:,} cells — "
+            "the mesh was rebuilt after this field was written, so the numbers no "
+            "longer line up. Re-run the solver on the new mesh, or read an older "
+            "time folder from before the re-mesh (checkMesh > blockMesh rewrites "
+            "the polyMesh, it does not touch the fields).")
+
+
 class Sampler:
     """Nearest-cell sampler, cached per mesh."""
 
@@ -352,6 +373,7 @@ def sample_field(case: Path, name: str, time: float | None = None,
         data_vals = comp.get(component, comp["mag"])
     else:
         data_vals = vals
+    _check_field_matches_mesh(name, data_vals, mesh)
     sampler = Sampler(mesh)
     ax, ay = sampler.ax, sampler.ay
     lo, hi = mesh["bounds"]
@@ -400,6 +422,7 @@ def render_field(case: Path, name: str, time: float | None = None,
         mesh_center = mesh["cellCentres"]
         comp = "uniform"
     else:
+        _check_field_matches_mesh(name, vals, mesh)
         if vals.ndim == 2:  # vector
             comp_map = {
                 "x": vals[:, 0], "y": vals[:, 1], "z": vals[:, 2],
