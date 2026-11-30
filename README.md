@@ -39,7 +39,7 @@ every page (`Ctrl+``), backed by a real pty, so you can type `foamRun`, `ls`,
 |---|---|
 | Home — five readiness cards | ![Home](docs/screenshots/home.png) |
 | Solver — live residuals and log | ![Solver](docs/screenshots/solver.png) |
-| Post-process — fields and report | ![Post-process](docs/screenshots/post.png) |
+| Post-process — residual plot, field map, frame strip | ![Post-process](docs/screenshots/post.png) |
 | The same page in dark mode | ![Dark theme](docs/screenshots/post-dark.png) |
 
 ---
@@ -124,10 +124,11 @@ v14 is compiled from the vendored sources on the **Install** page, or an existin
 | Python users / servers | `foamflow_studio-<v>-py3-none-any.whl` | `pip install foamflow-studio[full]` then `foamflow` |
 
 The `.deb` pulls `python3` and `python3-venv`; the scientific extras
-(`python3-numpy`, `python3-pandas`, `python3-matplotlib`, `python3-sklearn`) and the
-window toolkit (`python3-gi`, `gir1.2-webkit2-4.1`) are *recommended* — without the
-toolkit the app opens in your browser instead of its own window, without numpy the
-UI still runs but mesh/field rendering asks you to install it.
+(`python3-numpy`, `python3-scipy`, `python3-pandas`, `python3-matplotlib`,
+`python3-sklearn`) and the window toolkit (`python3-gi`, `gir1.2-webkit2-4.1`) are
+*recommended* — without the toolkit the app opens in your browser instead of its own
+window, without numpy the UI still runs but mesh/field rendering asks you to install
+it, and without scipy the field maps still render, just coarser and slower.
 
 On a machine without FastAPI the launcher prepares a private Python environment
 once (`~/.local/share/foamflow-studio/.venv`) and installs the two server packages

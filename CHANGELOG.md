@@ -6,6 +6,31 @@ is vendored, unmodified, under `OpenFOAM-14/` and has its own release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] — 2026-11-30
+
+### Fixed
+
+- **Field maps on a machine without scipy.** The nearest-cell sampler fell back to an
+  uncached broadcast over *pixels × cells* and asked for **19.8 GiB** on the default
+  900 × 640 canvas — the Post-process page answered with "Unable to allocate" instead
+  of a picture. The fallback now works in 400 000-distance chunks (peak ≈ 6 MB) and,
+  without a KD-tree, samples every fourth pixel and repeats the result: a
+  nearest-cell map is piecewise constant, so 0.9 s instead of OOM. `render_field`
+  also keeps a fixed pixel budget and reshapes its samples explicitly.
+- **The tab strip no longer hides a page.** Below 1560 px the secondary status pills
+  step aside so all nine tabs keep their words; below 1180 px the emoji go and the
+  words stay; the icons return only under 780 px. `Tools` was previously pushed off
+  the edge of a 1280 px window.
+- The timeline strip scrolls inside 260 px instead of pushing the terminal dock
+  off-screen on long runs.
+
+### Changed
+
+- `.deb` Recommends `python3-scipy`; `[full]` is documented as what the desktop app
+  wants (charts, field maps, ML).
+- README screenshots are taken at 1600 × 1000 in light **and** dark themes, after the
+  app has actually rendered the field map and the frame strip.
+
 ## [2.0.1] — 2026-11-30
 
 ### Fixed
