@@ -121,9 +121,21 @@ for (const tab of tabs) {
     for (const sel of (must[tab] || [])) {
       if (!host.querySelector(sel)) failures.push(`${tab}: ${sel} is missing`);
     }
+    // Click the studio open and wait for *content*, not for a fixed delay: a slow
+    // CI box is allowed to be slow, it is not allowed to be empty.
+    const settle = async (sel, ms = 25000, pred = (el) => el) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        const el = host.querySelector(sel);
+        if (el && pred(el)) return el;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return null;
+    };
     if (tab === 'pre' && host.querySelector('#btn-geo-open')) {
       host.querySelector('#btn-geo-open').click();
-      await new Promise((r) => setTimeout(r, 2500));
+      await settle('#geo-suggest', 25000, (el) => /blockMesh/.test(el.textContent));
+      await settle('#geo-preview', 25000, (el) => el.naturalWidth > 100 || el.src);
       for (const sel of ['#geo-addkind', '#geo-preview', '#geo-suggest', '#btn-geo-mesh']) {
         if (!host.querySelector(sel)) failures.push(`geometry studio: ${sel} is missing`);
       }
@@ -134,7 +146,7 @@ for (const tab of tabs) {
 
       // the promise on the left and the mesh on the right must be the same mesh
       host.querySelector('#btn-geo-mesh').click();
-      await new Promise((r) => setTimeout(r, 6000));
+      await settle('#geo-log', 40000, (el) => /plan: blockMesh/.test(el.textContent));
       const log = host.querySelector('#geo-log')?.textContent || '';
       const m = log.match(/plan: blockMesh (\d+ × \d+ × \d+) = (\d+) cells/);
       const said = (host.querySelector('#geo-suggest')?.textContent || '').match(/blockMesh: ([\d,]+) cells/);
@@ -143,10 +155,10 @@ for (const tab of tabs) {
         failures.push(`geometry studio: suggested ${said[1]} cells but meshed ${m[2]}`);
       } else console.log(`  ${tab.padEnd(8)} blockMesh honoured the plan: ${m[1]} = ${m[2]} cells`);
     }
-    if (tab === 'post' && host.querySelector('#btn-ai')) {
+    if (tab === 'post' && host.querySelector('#btn-ai')) {   // AI panel
       // the AI panel is the headline feature of this tab: it must produce cards
       host.querySelector('#btn-ai').click();
-      await new Promise((r) => setTimeout(r, 6000));
+      host.querySelector('.ai-card') || await settle('.ai-card', 30000);
       const cards = host.querySelectorAll('.ai-card').length;
       if (!cards) failures.push('post: the AI analysis produced no cards');
       else console.log(`  ${tab.padEnd(8)} ai analysis: ${cards} cards`);
