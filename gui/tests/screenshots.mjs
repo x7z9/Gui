@@ -132,8 +132,23 @@ for (let i = 0; i < 60; i += 1) {
   await sleep(1000);
 }
 // ---- the geometry studio: a real preview, a real suggestion, a real mesh ----
+// On its OWN case. Re-meshing the case that already holds results is a legitimate
+// action, but then the fields no longer match the polyMesh — and this script must
+// not do that to the case whose results the rest of the gallery shows.
+const geoCase = `${CASE}Geo`;
+const geoList = (await api('/api/cases')).data || [];
+if (!geoList.some((c) => c.name === geoCase)) {
+  await api('/api/cases', { kind: 'preview', name: geoCase, description: 'geometry studio' });
+}
 await view('pre');
 await page.waitForTimeout(1200);
+await page.evaluate((name) => {
+  const pick = document.querySelector('#casepick');
+  if (!pick) return;
+  const opt = [...pick.options].find((o) => o.value === name);
+  if (opt) { pick.value = opt.value; pick.dispatchEvent(new Event('change', { bubbles: true })); }
+}, geoCase);
+await press('#btn-use', 2000);
 await press('#btn-geo-open', 1200);
 await press('#btn-geo-mesh', 0);
 for (let i = 0; i < 40; i += 1) {                  // wait for the preview bitmap
