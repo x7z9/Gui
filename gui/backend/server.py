@@ -31,7 +31,9 @@ from .bus import Bus
 # app / singletons
 # --------------------------------------------------------------------------
 bus = Bus()
-app = FastAPI(title="FoamFlow Studio", version="1.0")
+from .version import VERSION, info as version_info, REPO as _REPO   # noqa: E402
+
+app = FastAPI(title="FoamFlow Studio", version=VERSION)
 app.mount("/static", StaticFiles(directory=C.FRONTEND_DIR), name="static")
 
 # --------------------------------------------------------------------------
@@ -56,7 +58,8 @@ def _guard(request: Request) -> JSONResponse | None:
             return err(f"unsupported content type {ctype!r}", 415)
         if ctype == "text/plain":
             return err("text/plain bodies are refused (use application/json)", 415)
-    if request.url.path.startswith("/api") and not security.token_ok(request.headers, _request_token(request)):
+    if request.url.path.startswith("/api") and request.url.path != "/api/health" \
+            and not security.token_ok(request.headers, _request_token(request)):
         return err("missing or wrong X-FoamFlow-Token", 401)
     try:
         if int(request.headers.get("content-length") or 0) > security.MAX_BODY:
@@ -74,6 +77,7 @@ async def _guards(request: Request, call_next):
     return await call_next(request)
 
 
+_STARTED = time.time()
 _runner = None
 _terminals = None
 
@@ -145,6 +149,39 @@ async def _unhandled(request: Request, exc: Exception):
     # the port.
     msg = security.redact(f"{type(exc).__name__}: {exc}", [str(C.WORKSPACE)])
     return JSONResponse({"ok": False, "error": msg}, status_code=500)
+
+
+@app.get("/api/health")
+async def health():
+    """Liveness probe: no auth, no OpenFOAM probe, no disk access. /api/version
+    has the interesting report."""
+    return ok({"alive": True, "uptime": round(time.time() - _STARTED, 1)})
+
+
+@app.get("/api/version")
+async def version_status():
+    return ok(version_info())
+
+
+@app.get("/api/releases")
+async def releases(limit: int = 5):
+    """Latest releases from GitHub, cached. Offline is not an error."""
+    import urllib.request
+    url = f"https://api.github.com/repos/{_REPO}/releases?per_page={max(1, min(limit, 30))}"
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                              "User-Agent": "foamflow-studio"})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            items = json.loads(r.read().decode())
+        return ok({"releases": [{"tag": it.get("tag_name"), "name": it.get("name"),
+                                 "published": it.get("published_at"), "url": it.get("html_url"),
+                                 "prerelease": it.get("prerelease"),
+                                 "assets": [{"name": a["name"], "size": a["size"],
+                                             "url": a["browser_download_url"]}
+                                            for a in it.get("assets", [])]}
+                                for it in items], "repo": _REPO})
+    except Exception as exc:
+        return ok({"releases": [], "repo": _REPO, "offline": str(exc)[:120]})
 
 
 # --------------------------------------------------------------------------

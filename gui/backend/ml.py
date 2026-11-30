@@ -27,7 +27,23 @@ import re
 import time
 from pathlib import Path
 
-import numpy as np
+try:                       # numpy is optional: the rest of the GUI runs without it
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover
+    np = None
+    HAVE_NUMPY = False
+
+
+class MissingDependency(RuntimeError):
+    """Raised when an optional scientific package is missing."""
+
+
+def _require_numpy() -> None:
+    if not HAVE_NUMPY:
+        raise MissingDependency(
+            "training a model needs numpy — install the full extras: "
+            "pip install 'foamflow-studio[full]' or sudo apt install python3-numpy")
 
 from . import config as C
 from .ml_data import collect_training_rows, FEATURES
@@ -110,6 +126,7 @@ def _cross_validate(X: np.ndarray, y: np.ndarray, alpha: float, folds: int = 5) 
 # --------------------------------------------------------------------------
 def train(kind: str = "outcome", target: str = "final_residual_mean",
           alpha: float = 1.0) -> dict:
+    _require_numpy()
     rows, notes = collect_training_rows(kind)
     if len(rows) < 3:
         raise ValueError(
@@ -183,6 +200,7 @@ def _load(name: str) -> tuple[dict, Ridge]:
 
 
 def predict(model_name: str, features: dict) -> dict:
+    _require_numpy()
     data, model = _load(model_name)
     keys = data["features"]
     x = np.array([[float(features.get(k, 0.0)) for k in keys]])
@@ -194,6 +212,7 @@ def predict(model_name: str, features: dict) -> dict:
 
 
 def predict_from_run(run_id: str, model_name: str | None = None) -> dict:
+    _require_numpy()
     from .ml_data import features_for_run
     feats = features_for_run(run_id)
     if not model_name:

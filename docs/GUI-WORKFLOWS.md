@@ -360,3 +360,38 @@ WS   /ws
 ```
 
 All JSON answers are `{"ok": true, "data": …}` or `{"ok": false, "error": "…"}`.
+
+## Packaging, desktop build and release (2.0)
+
+The GUI ships as a Linux application as well as a checkout. The same FastAPI app
+serves both; `gui/desktop/desktop.py` only adds a window, a private workspace and a
+per-launch access token, and `gui/foamflow/cli.py` is the `foamflow` command.
+
+```
+foamflow                  open the app (window if WebKitGTK is present, else browser)
+foamflow --serve          headless: prints the URL, binds 127.0.0.1
+foamflow --host 0.0.0.0   reachable from the network (a token is generated)
+foamflow --diagnose       JSON report: versions, workspace, OpenFOAM, toolchain
+```
+
+New API surface used by the desktop shell and the version pill:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | liveness probe; never touches disk or the OpenFOAM probe, never needs a token |
+| `GET /api/version` | app version, commit, target OpenFOAM, whether binaries were found |
+| `GET /api/releases` | latest GitHub releases (offline is not an error) |
+
+Security model (see `gui/backend/security.py` and `gui/tests/security_audit.py`):
+cross-origin writes need our own `Host`/`Origin`, bodies are capped at 8 MB,
+terminal pastes at 64 KB, `/api/file` resolves symlinks before the workspace check,
+a foreign `Host` header (DNS rebinding) is refused, and `FOAMGUI_AUTH_TOKEN` makes
+every `/api` and `/ws` request carry `X-FoamFlow-Token` (the served page gets the
+token injected, plus CSP and `X-Frame-Options: DENY`). With `FOAMGUI_PROXY_ORIGIN`
+set, the process-spawning endpoints require the token.
+
+Optional dependencies: numpy, pandas, matplotlib and scikit-learn are optional. A
+slim install still runs the UI, the demo solver, live charts and post-processing
+tables; mesh/field rendering and the predictor ask for `foamflow-studio[full]`.
+
+Packaging details and the release checklist: `docs/PACKAGING.md`.

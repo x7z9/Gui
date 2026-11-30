@@ -11,15 +11,25 @@ import os
 import shutil
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]          # .../Gui
-GUI_DIR = REPO_ROOT / "gui"
+REPO_ROOT = Path(__file__).resolve().parents[2]          # .../Gui, or the install prefix
+PKG_DIR = Path(__file__).resolve().parent                # .../gui/backend (or site-packages/…/backend)
+GUI_DIR = Path(os.environ.get("FOAMFLOW_GUI_DIR", PKG_DIR.parent)).resolve()
 FRONTEND_DIR = GUI_DIR / "frontend"
-DEMO_DIR = Path(__file__).resolve().parent / "demo"      # packaged demo solver
+DEMO_DIR = PKG_DIR / "demo"                              # packaged demo solver
 AUTOMATION_DIR = GUI_DIR / "automation"
 DOCS_DIR = REPO_ROOT / "docs"
 
+
+def _default_workspace() -> Path:
+    """Repo checkout -> gui/workspace (git-ignored), installed package -> XDG data."""
+    if (GUI_DIR / "run.sh").exists():
+        return GUI_DIR / "workspace"
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "foamflow-studio"
+
+
 # Where user cases / runs are written.  Kept outside git (see .gitignore).
-WORKSPACE = Path(os.environ.get("FOAMGUI_WORKSPACE", GUI_DIR / "workspace")).resolve()
+WORKSPACE = Path(os.environ.get("FOAMGUI_WORKSPACE", _default_workspace())).resolve()
 CASES_DIR = WORKSPACE / "cases"
 RUNS_DIR = WORKSPACE / "runs"
 REPORTS_DIR = WORKSPACE / "reports"

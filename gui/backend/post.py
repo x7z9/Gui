@@ -23,9 +23,14 @@ import re
 import time
 from pathlib import Path
 
-import numpy as np
-
 from . import caseio, config as C
+
+try:                       # numpy is optional (slim installs keep the UI running)
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover
+    np = None
+    HAVE_NUMPY = False
 
 try:
     import matplotlib
@@ -34,6 +39,19 @@ try:
     HAVE_MPL = True
 except Exception:  # pragma: no cover
     HAVE_MPL = False
+
+
+def _clean_positive(values) -> list[float]:
+    """Log-safe copy of a numeric list: values <= 0 become None (gaps in the plot)."""
+    out = []
+    for v in values:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            out.append(None)
+            continue
+        out.append(f if f > 0 else None)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -140,8 +158,7 @@ def plot_residuals(job_id: str) -> dict:
         for name, vals in table.items():
             if name.lower() in ("time", "continuity"):
                 continue
-            v = np.array(vals, dtype=float)
-            v[v <= 0] = np.nan
+            v = _clean_positive(vals)
             ax.semilogy(v, label=name, linewidth=1.4)
         ax.set_yscale("log")
         ax.set_xlabel("iteration")
@@ -283,13 +300,10 @@ def forces(case: str) -> dict:
             rows.append([float(v) for v in vals])
     if not rows:
         return {"case": case, "available": True, "series": {}}
-    arr = np.array(rows)
     # typical order: Time, Fx Fy Fz, Mx My Mz, Fpx Fpy Fpz, ...
-    t = arr[:, 0]
-    out = {
-        "time": t.tolist(),
-        "Fx": arr[:, 1].tolist(), "Fy": arr[:, 2].tolist(), "Fz": arr[:, 3].tolist(),
-    }
+    t = [r[0] for r in rows]
+    out = {"time": t,
+           "Fx": [r[1] for r in rows], "Fy": [r[2] for r in rows], "Fz": [r[3] for r in rows]}
     result = {"case": case, "available": True, "series": out, "file": str(files[-1])}
     if HAVE_MPL:
         fig, ax = plt.subplots(figsize=(8, 3.6))
@@ -327,9 +341,8 @@ def monitored(case: str) -> dict:
                 rows.append(vals)
         if rows:
             n = min(len(r) for r in rows)
-            arr = np.array([r[:n] for r in rows])
-            out[str(f.relative_to(path))] = {"time": arr[:, 0].tolist(),
-                                             "values": arr[:, 1:4].tolist()}
+            out[str(f.relative_to(path))] = {"time": [r[0] for r in rows],
+                                             "values": [r[1:min(4, n)] for r in rows]}
     return {"case": case, "series": out}
 
 
@@ -425,8 +438,7 @@ def html_report(case: str, job_id: str | None = None) -> dict:
                 for k, v in table.items():
                     if k.lower() == "time":
                         continue
-                    arr = np.array(v, dtype=float); arr[arr <= 0] = np.nan
-                    ax.semilogy(arr, label=k)
+                    ax.semilogy(_clean_positive(v), label=k)
                 ax.legend(fontsize=8); ax.grid(alpha=0.3); ax.set_ylabel("residual")
                 fig.tight_layout()
                 r = {"imageBase64": _b64(_png(fig))}

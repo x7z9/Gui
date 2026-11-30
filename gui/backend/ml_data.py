@@ -11,7 +11,23 @@ import math
 import re
 from pathlib import Path
 
-import numpy as np
+try:                       # numpy is optional: the rest of the GUI runs without it
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover
+    np = None
+    HAVE_NUMPY = False
+
+
+class MissingDependency(RuntimeError):
+    """Raised when an optional scientific package is missing."""
+
+
+def _require_numpy() -> None:
+    if not HAVE_NUMPY:
+        raise MissingDependency(
+            "building a dataset needs numpy — install the full extras: "
+            "pip install 'foamflow-studio[full]' or sudo apt install python3-numpy")
 
 from . import caseio, config as C
 
@@ -91,6 +107,7 @@ def _case_features(case: Path | None, meta: dict) -> dict:
 
 
 def collect_training_rows(kind: str) -> tuple[list[dict], list[str]]:
+    _require_numpy()
     """Walk every run directory → (features, targets) rows."""
     rows, notes = [], []
     for run_dir in sorted(C.RUNS_DIR.iterdir()) if C.RUNS_DIR.exists() else []:

@@ -13,6 +13,10 @@ turns it into pictures for the browser:
   colour map → PNG (no ParaView required);
 * ``slice_line(...)``    – cell values along a line (for charts).
 
+Without numpy the module still imports (the launcher and the web UI keep
+working); mesh/field rendering then reports "install the full extras" instead of
+crashing the server.
+
 This is a lightweight viewer, not a full renderer: it is meant for quick
 feedback ("is my dam break doing what I expect?"), while `paraFoam` handles
 publication-quality 3-D rendering.
@@ -24,15 +28,32 @@ import re
 import threading
 from pathlib import Path
 
-import numpy as np
-
 from . import config as C
+
+try:                       # numpy is optional: the GUI still runs without it
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover - slim installs
+    np = None
+    HAVE_NUMPY = False
 
 try:  # optional, speeds up nearest-cell sampling
     from scipy.spatial import cKDTree  # type: ignore
     HAVE_SCIPY = True
 except Exception:  # pragma: no cover
     HAVE_SCIPY = False
+
+class MissingDependency(RuntimeError):
+    """Raised by the mesh/field helpers when numpy is not installed."""
+
+
+def _require_numpy() -> None:
+    if not HAVE_NUMPY:
+        raise MissingDependency(
+            "reading OpenFOAM meshes and fields needs numpy — "
+            "install it with:  pip install 'foamflow-studio[full]'  "
+            "or  sudo apt install python3-numpy")
+
 
 _CACHE: dict[tuple[str, float, float], dict] = {}
 _CACHE_LOCK = threading.Lock()
@@ -192,6 +213,7 @@ FIELD_RE = re.compile(
 
 def read_field(case: Path, name: str, time: float | None = None) -> dict:
     """Return {'values': ndarray(nCells[, 3]), 'components': [...], 'type': ...}."""
+    _require_numpy()
     times = _time_dirs(case)
     if not times:
         raise FileNotFoundError("case has no time directories")
@@ -285,6 +307,7 @@ def render_field(case: Path, name: str, time: float | None = None,
                  component: str = "mag", out_dir: Path | None = None,
                  width: int = 900, height: int = 640) -> dict:
     """Render one field component to a PNG and return its metadata."""
+    _require_numpy()
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

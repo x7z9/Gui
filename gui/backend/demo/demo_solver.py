@@ -48,7 +48,12 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+    HAVE_NUMPY = True
+except Exception:          # pragma: no cover - slim installs
+    np = None
+    HAVE_NUMPY = False
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from polymesh_writer import write_polymesh  # noqa: E402
@@ -308,7 +313,13 @@ def write_monitor(case: Path, rows: list[tuple], solution: dict | None = None) -
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
+def _need_numpy() -> None:
+    if not HAVE_NUMPY:
+        raise SystemExit("the demo solver needs numpy — pip install 'foamflow-studio[full]'")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _need_numpy()
     ap = argparse.ArgumentParser(description="FoamFlow demo solver (Taylor–Green vortex)")
     ap.add_argument("--case", required=True)
     ap.add_argument("--emit", default=None, help="JSONL metrics file for the live charts")

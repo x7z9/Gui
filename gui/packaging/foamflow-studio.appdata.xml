@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.x7z9.FoamFlowStudio</id>
+  <name>FoamFlow Studio</name>
+  <summary>Real-time desktop workbench for OpenFOAM v14</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      FoamFlow Studio is a desktop application for OpenFOAM v14. It covers the whole
+      workflow in one window: create or import a case, run the mesh pipeline, start a
+      serial or parallel solve and watch residuals, Courant number and the raw solver
+      log live, process the results into fields, charts and an HTML report, generate
+      Python automation scripts, and train a small model that predicts a run's outcome
+      from its first iterations.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Case browser over the shipped OpenFOAM tutorials, plus case creation and file editing</li>
+      <li>Mesh pipeline (blockMesh, snappyHexMesh, checkMesh) with quality reports</li>
+      <li>Live solver monitoring: residuals, continuity, Courant number, kinetic energy, progress</li>
+      <li>Real terminal (a pty) inside the case directory, usable while the solver runs</li>
+      <li>Post-processing: field maps, timeline animation, forces, probes, function objects, HTML report</li>
+      <li>Python automation: post-processing, sweeps, watchdogs, dataset building</li>
+      <li>Machine-learning predictor with a numpy fallback, no GPU required</li>
+      <li>Guided tours for people who have never used CFD</li>
+    </ul>
+    <p>
+      OpenFOAM v14 source is vendored in the project and builds from the Install page;
+      an existing OpenFOAM installation is detected and used automatically.
+    </p>
+  </description>
+  <launchable type="desktop-id">foamflow-studio.desktop</launchable>
+  <url type="homepage">https://github.com/x7z9/Gui</url>
+  <url type="bugtracker">https://github.com/x7z9/Gui/issues</url>
+  <developer id="io.github.x7z9">
+    <name>Yadagiri</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.0.0" date="2026-11-30">
+      <description>
+        <p>First desktop release: installable Linux packages, a desktop shell with a
+        private per-launch access token, automatic reconstructPar after parallel runs,
+        function-object presets, and a security-hardened API.</p>
+      </description>
+    </release>
+  </releases>
+  <categories>
+    <category>Science</category>
+    <category>Engineering</category>
+    <category>Education</category>
+  </categories>
+  <keywords>
+    <keyword>CFD</keyword>
+    <keyword>OpenFOAM</keyword>
+    <keyword>simulation</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://raw.githubusercontent.com/x7z9/Gui/main/docs/screenshots/home.png</image>
+      <caption>The home page: five readiness cards and the fastest path to a first run</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://raw.githubusercontent.com/x7z9/Gui/main/docs/screenshots/solver.png</image>
+      <caption>A live solve: residuals, Courant number and the raw log</caption>
+    </screenshot>
+    <screenshot>
+      <image type="source">https://raw.githubusercontent.com/x7z9/Gui/main/docs/screenshots/post.png</image>
+      <caption>Post-processing: field maps, timeline and the report button</caption>
+    </screenshot>
+  </screenshots>
+</component>

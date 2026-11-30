@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gui:
+    name: GUI — API, UI, terminal, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi "uvicorn[standard]" numpy pandas matplotlib scikit-learn websocket-client
+
+      - name: Front-end static checks
+        run: python gui/check_frontend.py
+
+      - name: Start the server
+        run: |
+          nohup python -m uvicorn gui.backend.server:app --host 127.0.0.1 --port 8000 \
+            > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8000/api/health && break || sleep 1
+          done
+
+      - name: API self-test
+        run: python gui/selftest.py
+
+      - name: Terminal (real pty) checks
+        run: python gui/smoke_terminal.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Front-end render smoke test
+        run: |
+          npm install --no-save jsdom ws
+          node gui/smoke_frontend.mjs
+
+      - name: UI click-through
+        run: node gui/smoke_ui.mjs
+
+      - name: Security audit
+        run: python gui/tests/security_audit.py --skip-slow
+
+      - name: Server log (on failure)
+        if: failure()
+        run: tail -100 /tmp/server.log || true
+
+  packages:
+    name: Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel, tarball, .deb and AppDir
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python gui/packaging/build_release.py
+
+      - name: Test the installed artifacts
+        run: |
+          python -m pip install numpy pandas matplotlib
+          python gui/tests/test_release.py --all
+
+      - name: Build an AppImage (optional)
+        continue-on-error: true
+        run: |
+          curl -sSL -o /tmp/appimagetool \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run \
+            "dist/FoamFlow-Studio-2.0.0-x86_64.AppDir" \
+            "dist/FoamFlow-Studio-2.0.0-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foamflow-studio-linux-x86_64
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: warn

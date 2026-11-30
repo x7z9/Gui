@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=FoamFlow Studio
+GenericName=OpenFOAM v14 Workbench
+Comment=Pre-process, solve in real time, post-process and predict — a desktop GUI for OpenFOAM v14
+Exec=foamflow %U
+TryExec=foamflow
+Icon=foamflow-studio
+Terminal=false
+Categories=Science;Engineering;Education;
+Keywords=CFD;OpenFOAM;simulation;meshing;solver;post-processing;
+StartupNotify=true
+StartupWMClass=FoamFlow Studio
+MimeType=inode/directory;
+X-GNOME-UsesNotifications=true
