@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -133,6 +136,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event_name == 'push'
+    # the job commits the PNGs back; the default token is read-only
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -158,6 +164,7 @@ jobs:
           sleep 25
           node gui/tests/screenshots.mjs http://127.0.0.1:8000
       - name: Commit refreshed screenshots
+        continue-on-error: true      # a fork PR has a read-only token; the artifact still exists
         run: |
           if [ -n "$(git status --porcelain docs/screenshots)" ]; then
             git config user.name "github-actions[bot]"
