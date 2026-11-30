@@ -6,6 +6,22 @@ is vendored, unmodified, under `OpenFOAM-14/` and has its own release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] — 2026-11-30
+
+### Fixed
+
+- **First run on a machine without FastAPI.** The `.deb` and the tarball run on the
+  system Python, which on a fresh Ubuntu has neither FastAPI nor uvicorn. The
+  launcher used to die with `ModuleNotFoundError`; it now creates a private
+  environment (`~/.local/share/foamflow-studio/.venv`) once, installs the two server
+  packages there and re-execs itself. `FOAMFLOW_NO_AUTOINSTALL=1` disables the
+  bootstrap for package-managed systems (`python3-fastapi` is what the `.deb`
+  recommends).
+- `foamflow --log-level` (and `FOAMFLOW_LOG`) to reproduce a problem with tracing.
+- CI: the packaging job installs the wheel with its dependencies like a user does,
+  checks `/api/system/status`, uploads artifacts even on failure, and the release
+  test prints the launcher log whenever a start fails. Both CI jobs are now green.
+
 ## [2.0.0] — 2026-11-30
 
 First release that can be installed as a Linux application.
