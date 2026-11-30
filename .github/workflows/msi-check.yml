@@ -1,0 +1,50 @@
+name: MSI check
+
+# Fast loop for the WiX part of the Windows build: no PyInstaller, no server, so a
+# candle/light error comes back in a couple of minutes instead of ten. Runs the real
+# script with -SkipPyInstaller against a stub "FoamFlow Studio.exe".
+on:
+  workflow_dispatch:
+
+jobs:
+  msi:
+    name: Link the MSI from a stub app folder
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make a stub app folder
+        shell: pwsh
+        run: |
+          $app = "dist/FoamFlow Studio"
+          New-Item -ItemType Directory -Force -Path $app | Out-Null
+          # a real PE file, so heat/candle are happy about the image
+          Copy-Item (Get-Command python).Source "$app/FoamFlow Studio.exe"
+          "hello" | Out-File "$app/README.txt"
+          New-Item -ItemType Directory -Force -Path "$app/_internal" | Out-Null
+          "x" | Out-File "$app/_internal/data.txt"
+
+      - name: Build the MSI
+        shell: pwsh
+        run: |
+          try {
+            ./gui/packaging/windows/build-windows.ps1 -SkipPyInstaller -OutDir dist/windows *>&1 |
+              ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 exited $LASTEXITCODE" }
+          } catch {
+            foreach ($f in @("build/wix/light.log")) {
+              if (Test-Path $f) {
+                Get-Content $f | Select-String -Pattern ": error |LGHT" |
+                  ForEach-Object { Write-Host "::error title=wix::$($_ -replace '\r?\n', ' ' -replace '%', '%25')" }
+              }
+            }
+            Write-Host "::error title=MSI build exception::$($_ -replace '\r?\n', ' | ' -replace '%', '%25')"
+            throw
+          }
+
+      - name: What came out
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/windows | Format-Table Name, Length
