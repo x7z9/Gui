@@ -37,6 +37,37 @@ datas = [
 for extra in ("README.md", "CHANGELOG.md", "RELEASE_NOTES.md", "LICENSE"):
     if (REPO / extra).exists():
         datas.append((str(REPO / extra), "."))
+# File Properties and the SmartScreen dialog's "More info" menu read these. They
+# cannot make SmartScreen trust the file (that needs a certificate), but they stop the
+# build from looking like an anonymous binary: product, version and author are real.
+_ver = {}
+for _line in (GUI / "backend" / "version.py").read_text(encoding="utf-8").splitlines():
+    if _line.startswith("VERSION = "):
+        _ver["v"] = _line.split('"')[1]
+_ver = _ver.get("v", "2.0.3")
+_nums = tuple(int(x) for x in _ver.split("-")[0].split(".")) + (0, 0, 0, 0)[: 4 - len(
+    _ver.split("-")[0].split("."))]
+version_file = REPO / "build" / "windows-version.txt"
+version_file.parent.mkdir(parents=True, exist_ok=True)
+version_file.write_text(
+    "VSVersionInfo(\n"
+    "  ffi=FixedFileInfo(filevers=%(n)r, prodvers=%(n)r, mask=0x3f, flags=0x0,\n"
+    "                    OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),\n"
+    "  kids=[StringFileInfo([StringTable('040904B0', [\n"
+    "      StringStruct('CompanyName', 'FoamFlow Studio'),\n"
+    "      StringStruct('FileDescription', 'FoamFlow Studio - desktop GUI for OpenFOAM'),\n"
+    "      StringStruct('FileVersion', '%(v)s'),\n"
+    "      StringStruct('InternalName', 'FoamFlow Studio'),\n"
+    "      StringStruct('OriginalFilename', 'FoamFlow Studio.exe'),\n"
+    "      StringStruct('ProductName', 'FoamFlow Studio'),\n"
+    "      StringStruct('ProductVersion', '%(v)s'),\n"
+    "      StringStruct('LegalCopyright', 'https://github.com/x7z9/Gui'),\n"
+    "      StringStruct('Comments', 'Unsigned open-source build: verify with SHA256SUMS'),\n"
+    "  ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])]\n"
+    ")\n" % {"n": _nums, "v": _ver},
+    encoding="utf-8",
+)
+
 # the vendored OpenFOAM sources are NOT bundled (600 MB+): the Install page builds
 # them from a checkout or uses an installed copy.
 
@@ -72,6 +103,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=True,              # a console is the honest place for solver logs
+    version=str(version_file),  # file Properties: product name, version, author
     icon=(str(REPO / "gui/packaging/windows/foamflow.ico")
           if (REPO / "gui/packaging/windows/foamflow.ico").exists() else None),
 )

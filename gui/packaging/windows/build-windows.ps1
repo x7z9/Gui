@@ -39,13 +39,40 @@ if (-not (Test-Path (Join-Path $app "FoamFlow Studio.exe"))) {
   throw "PyInstaller did not produce dist/FoamFlow Studio/FoamFlow Studio.exe"
 }
 
+# ---------------- code signing (optional) ----------------
+# Without a certificate Windows SmartScreen says "unrecognized app" — which is what an
+# unsigned publisher looks like, not a virus report. Provide a base64 PFX in
+# FOAMFLOW_WIN_CERT_BASE64 (+ FOAMFLOW_WIN_CERT_PASSWORD) and everything is signed.
+$certB64 = $env:FOAMFLOW_WIN_CERT_BASE64
+$sign = $null
+if ($certB64) {
+  $pfx = Join-Path $env:RUNNER_TEMP "foamflow-cert.pfx"
+  [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($certB64))
+  $sign = $pfx
+  Write-Host "signing: certificate provided"
+} else {
+  Write-Host "signing: no certificate (FOAMFLOW_WIN_CERT_BASE64) — the build is unsigned and Windows will warn"
+}
+function Sign-File([string]$path) {
+  if (-not $sign -or -not (Test-Path $path)) { return }
+  & signtool.exe sign /fd SHA256 /f $sign /p $env:FOAMFLOW_WIN_CERT_PASSWORD `
+      /tr http://timestamp.digicert.com /td SHA256 $path
+  if ($LASTEXITCODE -ne 0) {
+    throw "signtool failed on $(Split-Path -Leaf $path) ($LASTEXITCODE) — refusing to ship it unsigned"
+  } else {
+    Write-Host "signed $(Split-Path -Leaf $path)"
+  }
+}
+
 # the launcher script a user can double-click, next to the exe
 Copy-Item "$PSScriptRoot/foamflow.bat" (Join-Path $app "FoamFlow Studio.bat")
+
+Sign-File (Join-Path $app "FoamFlow Studio.exe")
 
 $zip = [System.IO.Path]::GetFullPath((Join-Path $out "foamflow-studio-$version-win64.zip"))
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "$app/*" -DestinationPath $zip
-Write-Host "zip  -> $zip"
+Write-Host "zip  -> $zip (a zip cannot carry a signature; the exe inside is signed)"
 
 $wix = $env:WIXBIN
 if (-not $wix) {
@@ -90,6 +117,17 @@ if ($wix -and (Test-Path (Join-Path $wix "candle.exe"))) {
       throw "light.exe failed ($lightCode), see build/wix/light.log"
     }
     if (-not (Test-Path $msiFull)) { throw "light.exe reported success but $msiFull is missing" }
+    Sign-File $msiFull
+    if ($sign) {
+      # prove it: get-AuthenticodeSignature must see a valid signer on both files
+      foreach ($f in @((Join-Path $app "FoamFlow Studio.exe"), $msiFull)) {
+        $sig = Get-AuthenticodeSignature $f
+        Write-Host ("signature {0}: {1} ({2})" -f (Split-Path -Leaf $f), $sig.Status, $sig.SignerCertificate.Subject)
+        if ($sig.Status -ne 'Valid') {
+          throw "signature check failed for ${f}: $($sig.Status)"
+        }
+      }
+    }
     Write-Host "msi  -> $msiFull"
   } finally { Pop-Location }
 } else {

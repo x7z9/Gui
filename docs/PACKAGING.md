@@ -72,6 +72,64 @@ writes its workspace to `%LOCALAPPDATA%\FoamFlow Studio\workspace`; installing f
 all users would give the first user's data to everyone. It creates a Start-menu
 entry and a desktop shortcut.
 
+### Why Windows shows "unrecognized app"
+
+Nothing here is signed. Signing a Windows binary needs an Authenticode certificate
+(an OV certificate from a CA, or a hardware/cloud HSM for EV), and this project has
+none; Windows therefore treats the exe and the MSI as an unknown publisher, and
+SmartScreen says *"Microsoft Defender SmartScreen prevented an unrecognized app from
+starting"*. That is a reputation statement about the *publisher*, not a virus report:
+the files are the ones this workflow built from the commit the tag points at.
+
+This is **expected** for every unsigned download, and it is the same dialog a brand-new
+signed publisher gets until their certificate accumulates reputation. Nothing in the
+build is broken; there is no flag that turns it off without a certificate.
+
+#### Getting past it, step by step
+
+1. **Check the download first.** In the folder you downloaded to:
+
+   ```
+   certutil -hashfile "FoamFlow-Studio-2.0.3-x64.msi" SHA256
+   ```
+
+   The value must match that file's line in `SHA256SUMS` from the release page.
+
+2. **Unblock the file** (Windows marks anything from the internet as blocked):
+
+   ```powershell
+   Unblock-File .\FoamFlow-Studio-2.0.3-x64.msi
+   Unblock-File .\foamflow-studio-2.0.3-win64.zip
+   ```
+
+3. **Run it.** When SmartScreen appears, click the **More info** text in the dialog —
+   the *Run anyway* button only appears after you do — then **Run anyway**. For the
+   zip, extract it first, then do the same on `FoamFlow Studio.exe`.
+4. **If SmartScreen instead says the app "was blocked by your administrator"**, a
+   policy owns that machine: ask IT to allow the file, or use the pip install below.
+5. **If Windows Defender quarantines it**, add the folder under *Windows Security* →
+   *Virus & threat protection* → *Manage settings* → *Exclusions*, or build from source.
+
+A `.bat` launcher next to the exe starts it the same way and is not subject to
+SmartScreen's exe prompt, though the exe it launches still is.
+
+#### The alternatives
+
+* **No binary at all.** `pip install 'foamflow-studio[full]'` runs on any OS with
+  Python 3.10+, and `python -m gui.smoke_terminal`-style checks work too; nothing is
+  downloaded from an unsigned domain.
+* **Build it yourself.** `gui/packaging/windows/build-windows.ps1` on a Windows box
+  produces the same exe and MSI from source, which your own machine trusts.
+* **Sign it.** If you hold a certificate, the build already accepts one:
+  `FOAMFLOW_WIN_CERT_BASE64` (a base64 PFX) plus `FOAMFLOW_WIN_CERT_PASSWORD`
+  sign `FoamFlow Studio.exe`, the MSI and the zip's contents via `signtool` with a
+  SHA-256 timestamp from `http://timestamp.digicert.com`. Both must be set as
+  repository secrets; with them unset the build is unsigned exactly as before. A
+  failed signature fails the build rather than shipping an unsigned file, and the
+  workflow verifies the result with `Get-AuthenticodeSignature` before uploading.
+  A newly issued certificate still starts with no reputation, so SmartScreen warnings
+  fade only after downloads accumulate; EV certificates are exempt immediately.
+
 WiX v3 is required for the MSI (`candle.exe`/`light.exe`); the GitHub
 `windows-2022` image has it. Without WiX the script prints a warning and still
 produces the zip — a missing MSI never blocks a release. Both files are attached to the release by the `windows` job in

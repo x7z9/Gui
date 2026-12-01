@@ -24,6 +24,25 @@ Post-process and get six plain-language verdicts about the case in front of you.
 
 Verify everything with `sha256sum -c SHA256SUMS`.
 
+## Windows: "unrecognized app" is expected
+
+These files are **unsigned** (there is no Authenticode certificate), so SmartScreen
+says *"Microsoft Defender SmartScreen prevented an unrecognized app from starting"*.
+It is a statement about the publisher's reputation, not a virus scan, and it is the
+same dialog a brand-new signed publisher gets. To install:
+
+```powershell
+certutil -hashfile .\FoamFlow-Studio-2.0.3-x64.msi SHA256   # compare with SHA256SUMS
+Unblock-File .\FoamFlow-Studio-2.0.3-x64.msi               # same for the .zip
+```
+
+Then run the file, click **More info** in the dialog (the *Run anyway* button only
+appears afterwards) and choose **Run anyway**. If a policy says the app "was blocked
+by your administrator", the machine is managed: use
+`pip install 'foamflow-studio[full]'` instead. `docs/PACKAGING.md` has the full
+checklist, including how to build the exe yourself and how to sign it if you own a
+certificate.
+
 The Windows and macOS files are built on GitHub runners and smoke-tested there (the
 frozen executable is started and must answer `/api/health` and serve the page).
 They have **not** been installed on a physical Windows or Mac desktop here, so

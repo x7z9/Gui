@@ -116,6 +116,40 @@ for stale in ("windows-x64.zip",):
     if stale in notes:
         errors.append(f"RELEASE_NOTES.md advertises {stale}, which nothing produces")
 
+# Signing is optional but the hook must exist and stay optional: an unset secret
+# must produce exactly the unsigned build people are told about.
+if 'FOAMFLOW_WIN_CERT_BASE64' not in ps1 or 'signtool.exe' not in ps1:
+    errors.append("build-windows.ps1 has no optional signing hook")
+rel_text = (root / '.github/workflows/release.yml').read_text()
+if 'FOAMFLOW_WIN_CERT_BASE64' not in rel_text and 'FOAMFLOW_WIN_CERT_BASE64' in ps1:
+    errors.append("release.yml does not pass the signing secrets to the Windows build")
+for f in ('RELEASE_NOTES.md', 'docs/PACKAGING.md'):
+    if 'SmartScreen' not in (root / f).read_text():
+        errors.append(f"{f} does not explain the Windows SmartScreen warning")
+
+# Signing: a configured certificate must never silently ship an unsigned file, and a
+# zip is not signable at all.
+if re.search(r"signtool failed[^\n]*Write-Warning", ps1):
+    errors.append("build-windows.ps1: a failed signature is only a warning")
+if re.search(r"Sign-File \$zip", ps1):
+    errors.append("build-windows.ps1: signs the .zip (not a PE file — nothing to sign)")
+if 'Get-AuthenticodeSignature' not in ps1:
+    errors.append("build-windows.ps1: does not verify the signature it applied")
+# The exe should carry version metadata: an anonymous binary is what makes the
+# SmartScreen dialog so alarming.
+spec_txt = (root / 'gui/packaging/windows/foamflow-win.spec').read_text()
+if 'version=' not in spec_txt or 'VSVersionInfo' not in spec_txt:
+    errors.append("foamflow-win.spec: no file version resource for the exe")
+
+# "$name:" inside a double-quoted string parses as a scoped variable and fails the
+# whole script at parse time — that is how the signature check broke the build.
+for n, line in enumerate(ps1.splitlines(), 1):
+    if line.lstrip().startswith('#'):
+        continue
+    for m in re.finditer(r'"[^"\n]*\$([A-Za-z_][A-Za-z0-9_]*):(?!:)', line):
+        if m.group(1) != "env":
+            errors.append(f"build-windows.ps1:{n}: ${m.group(1)}: in a string — write ${{{m.group(1)}}}:")
+
 print(f"folder {coll!r}; {len(errors)} problems")
 for e in errors: print("  ✗", e)
 if not errors:
